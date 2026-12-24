@@ -1,3 +1,4 @@
+import {createWatchUI, watchEvidence} from './watch.js';
 import {esc, stamp, localInput, inputField, badge, icon, welcome} from './ui.js';
 import {agentPage, agentPanel, isActive} from './agent.js';
 
@@ -8,6 +9,7 @@ const statuses = {investigating:'调查中', monitoring:'持续观察', closed:'
 const directions = {in:'外部攻击', out:'失陷破坏', lateral:'内网渗透'};
 const severities = ['信息','低危','中危','高危','严重'];
 let toastTimer,agentTimer;
+const watch = createWatchUI({state,api,modal,closeModal,toast,setConfig,currentSnapshot});
 function toast(text, error=false) { const el=$('#toast'); el.textContent=text; el.className='toast'+(error?' error':''); el.hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.hidden=true,6000); }
 function windowRange() {const end=Math.floor(Date.now()/1000);return {time_from:end-state.hours*3600,time_to:end};}
 function severityBadge(value) {const n=Number(value);return badge(severities[n]||'未知',n>=3?'red':n===2?'orange':'blue');}
@@ -45,13 +47,14 @@ function heading(eyebrow,title,subtitle,buttons='') {
 function modal(title,body,footer='') {$('#dialog').classList.remove('evidence-drawer');$ ('#dialog-content').innerHTML=`<div class="dialog-header"><h2 id="dialog-title">${esc(title)}</h2><button class="close-button" aria-label="关闭" data-action="close" aria-label="关闭">×</button></div><div class="dialog-body">${body}</div>${footer?`<div class="dialog-footer">${footer}</div>`:''}`;if(!$('#dialog').open)$('#dialog').showModal();const field=$('input:not([type=checkbox])',$('#dialog'));if(field)field.focus();}
 function closeModal() {$('#dialog').close();}
 async function route() {
+  watch.stop();
   clearTimeout(toastTimer);
   $('#toast').hidden=true;
   const version=++state.routeVersion;
   clearTimeout(agentTimer);
   const [page,id,tab,snapshotId]=location.hash.replace('#','').split('/');
   document.querySelectorAll('[data-nav]').forEach(el=>el.classList.toggle('active',el.dataset.nav===(page==='case'?'cases':page||'overview')));
-  const label=({overview:'调查总览',agent:'自主调查',cases:'调查档案',case:'调查详情',settings:'连接设置'})[page]||'调查总览';
+  const label=({overview:'调查总览',agent:'自主调查',watch:'值守中心',cases:'调查档案',case:'调查详情',settings:'连接设置'})[page]||'调查总览';
   document.title=label+' · TraceLens';
   for(const node of document.querySelectorAll('[data-nav]')) {
     if(node.classList.contains('active')) node.setAttribute('aria-current','page');
@@ -59,6 +62,7 @@ async function route() {
   }
   $('#main').innerHTML=busy('正在加载…');
   try {
+    if(page==='watch') return await watch.show();
     if(page==='agent') {
       const cases=await api('/api/cases');
       if(version!==state.routeVersion) return;
@@ -168,6 +172,7 @@ function renderCase() {
     <div class="case-title"><a href="#cases" class="back">调查档案</a><span class="muted">/</span><h1>${esc(c.ip)}</h1>
       ${statusBadge(c.status)}${demo?badge('合成演练','orange'):badge('真实档案','blue')}</div>
     <div class="actions"><button class="button" data-action="export">${icon('download')} 导出报告</button>
+    <button class="button primary" data-action="watch-join">${icon('watch')} 加入值守</button>
     <button class="button" data-action="recheck">${icon('refresh')} 后续复查</button></div></div>
     <div class="snapshot-bar">
       <select id="snapshot" aria-label="证据快照">${c.snapshots.map((s,i)=>`<option value="${i}" ${state.snapshot===i?'selected':''}>快照 ${i+1} · ${s.kind==='initial'?'首次调查':'后续复查'} · ${stamp(s.created_at)}</option>`).join('')}</select>
@@ -180,6 +185,7 @@ function renderCase() {
           ${coverage.partial?'<button class="button small" type="button" data-action="narrow-window">缩小窗口继续查询</button>':''}</div>
       </details>
     </div>
+  ${watchEvidence(snap.watch,refButtons)}
   ${snap.comparison?`<div class="callout"><p><strong>复查观察：</strong>${esc(snap.comparison.statement)}<br>前次 ${snap.comparison.before_events} 条 → 本次 ${snap.comparison.after_events} 条。${esc(snap.comparison.note)}</p></div>`:''}
   ${snap.remediation_comparison?remediationResult(snap.remediation_comparison):''}
   <div class="tabs" role="tablist">${Object.entries(caseTabs).map(([id,label])=>`<button class="tab ${state.tab===id?'active':''}" role="tab" aria-selected="${state.tab===id}" data-action="case-tab" data-tab="${id}">${label}</button>`).join('')}</div>
@@ -263,6 +269,7 @@ async function previewAI() {const data=await api(`/api/cases/${state.case.id}/ai
 document.addEventListener('click',event=>{
   const button=event.target.closest('[data-action]');if(!button)return;
   const name=button.dataset.action;
+  if(name.startsWith('watch-')) return action(button,()=>watch.click(button));
   if(name==='preset'){
     $('#agent-target').value=button.dataset.ip;
     $('#agent-target').dispatchEvent(new Event('input',{bubbles:true}));
@@ -335,6 +342,7 @@ document.addEventListener('submit',event=>{
   event.preventDefault();const form=event.target,button=form.querySelector('button[type="submit"]');
   const values=Object.fromEntries(new FormData(form));
   action(button,async()=>{
+    if(['watch-form','channel-form'].includes(form.id)) return watch.submit(form,values);
     if(form.id==='agent-form') return launchAgent(form,values);
     if(form.id==='settings-form'){values.clear_ai_key=values.clear_ai_key==='on';const config=await api('/api/config',values);setConfig(config);renderSettings();toast('连接配置已保存');}
     if(form.id==='host-filter'){state.keyword=values.keyword;state.severity=values.severity;state.page=1;await loadOverview();}
@@ -348,6 +356,7 @@ document.addEventListener('submit',event=>{
   });
 });
 document.addEventListener('change',event=>{
+  watch.change(event.target);
   if(event.target.matches('#case-filter-status,#agent-only')) filterCases();
   if(event.target.id==='hours'){state.hours=Number(event.target.value);state.page=1;loadOverview().catch(e=>toast(e.message,true));}
   if(event.target.id==='snapshot'){

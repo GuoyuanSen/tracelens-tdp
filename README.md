@@ -1,39 +1,49 @@
 # TraceLens for TDP · 威胁透镜
 
-**从一个 IP 或域名出发，自动追查关联主机，并回到原始日志核对每一步判断。**
+**从一个 IP 或域名开始调查，持续复查处置后的活动，在每日简报中追踪新增行为和证据缺口。**
 
 TraceLens 是面向 ThreatBook TDP 的独立调查工作台。可以先用内置合成案例演练，也可以连接自己的 TDP。查询、证据归并和自主调查都能在不接入大模型的情况下工作。
 
 > 本项目独立开发，未获得 ThreatBook 官方背书。ThreatBook 与 TDP 名称仅用于说明兼容目标。
 
-## 下载 v0.3.0
+## 下载 v0.4.0
 
 **桌面安装包已包含 Python 运行环境。** 安装后打开 TraceLens，工作台会在默认浏览器中启动。小窗口用于重新打开工作台或退出本地服务，使用时请保留该窗口。
 
 | 系统 | 安装步骤 | 下载 |
 | --- | --- | --- |
-| Windows x64 | 运行安装向导，从开始菜单打开 TraceLens | [下载 EXE](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.3.0/TraceLens-Windows-x64-v0.3.0-Setup.exe) |
-| macOS · Apple 芯片 | M 系列 Mac，打开 DMG 后将 TraceLens 拖入 Applications | [下载 DMG](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.3.0/TraceLens-macOS-arm64-v0.3.0.dmg) |
-| macOS · Intel | Intel Mac，打开 DMG 后将 TraceLens 拖入 Applications | [下载 DMG](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.3.0/TraceLens-macOS-x64-v0.3.0.dmg) |
+| Windows x64 | 运行安装向导，从开始菜单打开 TraceLens | [下载 EXE](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.4.0/TraceLens-Windows-x64-v0.4.0-Setup.exe) |
+| macOS · Apple 芯片 | M 系列 Mac，打开 DMG 后将 TraceLens 拖入 Applications | [下载 DMG](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.4.0/TraceLens-macOS-arm64-v0.4.0.dmg) |
+| macOS · Intel | Intel Mac，打开 DMG 后将 TraceLens 拖入 Applications | [下载 DMG](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.4.0/TraceLens-macOS-x64-v0.4.0.dmg) |
 
 在 Mac 的苹果菜单中打开“关于本机”，显示“芯片”时选择 Apple 芯片版，显示 Intel 处理器时选择 Intel 版。
 
 > **签名说明**　Windows 安装包未使用发行证书签名。macOS 应用采用临时签名，未经 Apple 公证。系统可能提示无法验证开发者或阻止启动。请按组织安全策略选择安装方式，如有需要可使用下面的 Local 源码包。
 
-[桌面构建源码](https://github.com/GuoyuanSen/tracelens-tdp/tree/3a6945550b077c0d8e344c30fa5004cd1c9b86d4/desktop) · [Windows 安装验证](https://github.com/GuoyuanSen/tracelens-tdp/actions/runs/51560064084/job/159352801167)
-
-桌面包基于 v0.3.0 补充了启动器和 SQLite 连接释放修复。Windows 包由 GitHub Actions 构建，两个 Mac 包在 Apple 芯片 Mac 上分别以 arm64 和 x86_64 环境构建并自检。原版 ZIP 和标签保留不变。
+[桌面构建源码](https://github.com/GuoyuanSen/tracelens-tdp/tree/v0.4.0/desktop) · [安装包构建工作流](https://github.com/GuoyuanSen/tracelens-tdp/actions/workflows/desktop.yml)
 
 ### 源码和私有部署
 
 | 版本 | 使用场景 | 运行要求 | 下载 |
 | --- | --- | --- | --- |
-| **Local 源码版** | 个人工作台、离线演练，免登录 | Python 3.9+，支持 macOS、Windows 和 Linux | [下载 Local ZIP](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.3.0/TraceLens-Local-v0.3.0.zip) |
-| **Team 私有部署版** | 可信内网小团队，按账号隔离配置和档案 | 管理员使用 Docker Compose 部署，成员通过 HTTPS 登录 | [下载 Team ZIP](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.3.0/TraceLens-Team-v0.3.0.zip) |
+| **Local 源码版** | 个人工作台、离线演练，免登录 | Python 3.9+，支持 macOS、Windows 和 Linux | [下载 Local ZIP](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.4.0/TraceLens-Local-v0.4.0.zip) |
+| **Team 私有部署版** | 可信内网小团队，按账号隔离配置和档案 | 管理员使用 Docker Compose 部署，成员通过 HTTPS 登录 | [下载 Team ZIP](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.4.0/TraceLens-Team-v0.4.0.zip) |
 
-[发布说明及 SHA-256 校验值](https://github.com/GuoyuanSen/tracelens-tdp/releases/tag/v0.3.0) · [本地版快速开始](#本地版快速开始) · [Team 部署指南](docs/deployment.md) · [演练手册](docs/demo-case.md)
+[发布说明及 SHA-256 校验值](https://github.com/GuoyuanSen/tracelens-tdp/releases/tag/v0.4.0) · [本地版快速开始](#本地版快速开始) · [Team 部署指南](docs/deployment.md) · [演练手册](docs/demo-case.md)
 
-两个 ZIP 分别包含对应版本的源码和启动文件。GitHub 自动生成的 **Source code** 对应 v0.3.0 原始标签。桌面启动器和打包脚本在发布后补充，见上方桌面构建源码。
+从 v0.3 升级时请先停止旧实例，备份原数据目录或 Team 卷。保留原来的目录和 Compose 项目名。旧档案可继续查看，已有“持续观察”状态不会自动开通后台查询或通知。[上一版 v0.3.0](https://github.com/GuoyuanSen/tracelens-tdp/releases/tag/v0.3.0) 仍可下载。
+
+## v0.4.0 · 持续值守 Agent
+
+![值守中心展示处置后再现、证据不足和待核查的合成案例](docs/watch-v0.4.png)
+
+1. 打开 **值守中心 → 进入并运行演练**，复盘一台财务终端处置后的同类外连。演练不连接真实服务、不发送通知。
+2. 连接真实 TDP 后，可以从 **值守中心 → 新建值守** 输入 IP 或完整域名。系统先查询最近 24 小时作为基准。也可以在已有调查中选择快照并点击 **加入值守**，按需绑定一条实际处置记录。
+3. 选择每小时、每天指定时间或每 5–10080 分钟复查。打开 **记录 → 增量证据** 查看新增行为、同类再现、对端或指标变化。可选自动调查最多追加两次只读查询。
+4. 点击 **每日简报** 或七日趋势中的日期，打开当天的待办、覆盖缺口和证据档案，可导出 Markdown。日期统计和每天定时按 UTC+8，时间戳按浏览器本机时间展示。
+5. 需要提醒时，先设置 **通知渠道**，再在任务中单独勾选。支持企业微信、飞书和通用 HTTPS Webhook，默认关闭。[通知内容、调度和复查规则](docs/watch.md)
+
+**Local** 在应用或命令行服务运行时复查，退出后停止，重新启动会补查到期任务。**Team** 随服务后台运行，重启后自动恢复启用账号的任务，无需保持浏览器登录。仅当前数据源的任务会运行，切入演练会暂停真实平台的自动复查。
 
 ## 自主调查 Agent
 
@@ -71,7 +81,7 @@ TraceLens 是面向 ThreatBook TDP 的独立调查工作台。可以先用内置
 - **后续复查**：支持普通后续查询，也可绑定用户声明的实际处置时间、动作、范围与执行依据，选择基准快照检查同类行为复发与通信对象变化。不会自动执行处置。
 - **可选 AI**：用户配置兼容 Chat Completions 的模型服务；先预览证据摘要和目的地址，再明确确认发送。模型必须输出结论、支持证据、反对证据、缺失信息、下一步；结构或引用校验失败时拒绝保存。通过校验仍不表示语义正确。
 
-暂未提供后台定时复查、自动封禁、MCP 或跨账号共享档案。
+暂未提供自动封禁、MCP 或跨账号共享档案。
 
 ## 本地版快速开始
 
@@ -90,7 +100,7 @@ TraceLens 是面向 ThreatBook TDP 的独立调查工作台。可以先用内置
 也可以从标签检出这次发布的完整源码。
 
 ```bash
-git clone --branch v0.3.0 --depth 1 https://github.com/GuoyuanSen/tracelens-tdp.git
+git clone --branch v0.4.0 --depth 1 https://github.com/GuoyuanSen/tracelens-tdp.git
 cd tracelens-tdp
 python3 run.py
 ```
@@ -119,7 +129,7 @@ python3 run.py --port 8766
 | 文件 | 内容 |
 | --- | --- |
 | `config.json` | 本地连接和模型配置；保存的密钥不回显给浏览器 |
-| `cases.sqlite3` | 调查证据、快照、备注与分析 |
+| `cases.sqlite3` | 调查档案、值守任务、简报和本地版通知地址 |
 
 数据目录权限为 `0700`，配置与数据库为 `0600`（POSIX 系统）。密钥为本地文件存储，**不是加密保险库**；Windows 用户应自行保障数据目录 ACL。数据不在源码目录中；`.gitignore` 也排除了环境文件、密钥、数据库和导出目录。
 
@@ -190,11 +200,13 @@ python3 scripts/package.py
 
 从完整源码目录运行打包脚本可在 `dist/` 生成 Local 和 Team 两份 ZIP。脚本使用固定文件清单，排除账号、个人配置和运行数据。
 
-测试覆盖自主调查排序、预算、停止、档案隔离、签名、目标角色、归并边界、IP/域名查询、双向关联、数据覆盖、来源哈希、结构化 AI 输出、处置复查、历史档案兼容、并发存档、凭据隐藏与跨站防护。测试不连接真实 TDP 或模型服务。
+测试覆盖定时复查、并发抢占、通知格式、每日简报、自主调查排序、预算、停止、档案隔离、签名、目标角色、归并边界、IP/域名查询、双向关联、数据覆盖、来源哈希、结构化 AI 输出、处置复查、历史档案兼容、并发存档、凭据隐藏与跨站防护。测试不连接真实 TDP 或模型服务。
 
 ```text
 tracelens/
   server.py          本机 HTTP 服务与共用业务接口
+  watch.py           定时复查、增量对照和每日简报
+  notify.py          按任务订阅的统计通知
   agent.py           证据排序、多步查询与停止控制
   team.py            私有部署版入口与账号工作区
   demo.py            显式选择的合成案例演练

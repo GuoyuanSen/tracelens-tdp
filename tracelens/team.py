@@ -5,23 +5,70 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import threading
 from urllib.parse import urlsplit
 
+from .notify import checked_url
 from .server import Application, FILES, RESPONSE_HEADERS, STATIC
 from .storage import Storage
 from .tdp import AppError, validate_url
 
 
 class Team:
-    def __init__(self, root, origin, tdp_url='', ai_url=''):
+    def __init__(self, root, origin, tdp_url='', ai_url='', hooks=None, roster=None):
         self.root = Path(root)
         self.origin = validate_url(origin, origin_only=True)
         self.host = urlsplit(self.origin).netloc
         self.managed = {'tdp_url': validate_url(tdp_url, origin_only=True) if tdp_url else '',
                         'ai_url': validate_url(ai_url) if ai_url else ''}
+        self.hooks = hooks or {}
+        for channels in self.hooks.values():
+            for channel, url in channels.items():
+                checked_url(channel, url)
+        self.roster = Path(roster) if roster else None
+        self.stop_event = threading.Event()
         self.apps = {}
         self.lock = threading.Lock()
+
+    def accounts(self):
+        try:
+            names = self.roster.read_text(encoding='utf-8').splitlines()
+        except OSError:
+            return set()
+        return {name for name in names if re.fullmatch('[a-z][a-z0-9_-]{0,31}', name)}
+
+    def workspace(self, account):
+        with self.lock:
+            if account not in self.apps:
+                app = Application(Storage(self.root / account, managed=self.managed),
+                                  hooks=self.hooks.get(account, {}))
+                if self.roster:
+                    app.watch.allowed = lambda: account in self.accounts()
+                    app.watch.start()
+                self.apps[account] = app
+            return self.apps[account]
+
+    def restore(self):
+        for account in self.accounts():
+            directory = self.root / account
+            if not directory.is_symlink() and (directory / 'cases.sqlite3').is_file():
+                try:
+                    self.workspace(account)
+                except (OSError, ValueError, RuntimeError, sqlite3.Error):
+                    continue
+
+    def start(self):
+        def poll_roster():
+            while not self.stop_event.is_set():
+                self.restore()
+                self.stop_event.wait(15)
+        threading.Thread(target=poll_roster, daemon=True, name='account-roster').start()
+
+    def stop(self):
+        self.stop_event.set()
+        for app in list(self.apps.values()):
+            app.watch.stop()
 
     def dispatch(self, env):
         # Caddy overwrites this header after Basic Auth. Do not expose a TCP listener.
@@ -41,10 +88,9 @@ class Team:
             return (STATIC / name).read_bytes(), mime
         if not path.startswith('/api/'):
             raise AppError('资源不存在。', 404)
-        with self.lock:
-            if account not in self.apps:
-                self.apps[account] = Application(Storage(self.root / account, managed=self.managed))
-            app = self.apps[account]
+        if self.roster and account not in self.accounts():
+            raise AppError('当前账号不可用。', 403)
+        app = self.workspace(account)
         if method == 'GET' and path == '/api/bootstrap':
             return {**app.get(path), 'account': account}, None
         if not hmac.compare_digest(env.get('HTTP_X_TRACELENS_TOKEN', ''), app.token):
@@ -83,6 +129,11 @@ if __name__ == '__main__':
     os.umask(0o077)
     port = int(os.environ.get('TEAM_PORT', '8443'))
     base = 'https://' + os.environ.get('TEAM_HOST', 'localhost') + ('' if port == 443 else ':' + str(port))
-    team = Team('/data/accounts', base, os.environ.get('TEAM_TDP_URL', ''), os.environ.get('TEAM_AI_URL', ''))
-    serve(team, unix_socket='/run/tracelens/http.sock', unix_socket_perms='600', threads=8,
-          max_request_body_size=65536, expose_tracebacks=False)
+    team = Team('/data/accounts', base, os.environ.get('TEAM_TDP_URL', ''), os.environ.get('TEAM_AI_URL', ''),
+                hooks=json.loads(os.environ.get('TEAM_WATCH_HOOKS') or '{}'), roster='/roster/active')
+    team.start()
+    try:
+        serve(team, unix_socket='/run/tracelens/http.sock', unix_socket_perms='600', threads=8,
+              max_request_body_size=65536, expose_tracebacks=False)
+    finally:
+        team.stop()

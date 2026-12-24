@@ -132,14 +132,19 @@ class Storage:
                 entries.append(entry)
         return entries
 
-    def create(self, ip, source, analysis):
+    def new_case(self, ip, source, analysis):
         now = int(time.time())
         enrich(analysis, source, now)
         case = {'id': uuid.uuid4().hex, 'ip': ip, 'title': ip + (' 域名调查' if analysis['target_kind'] == 'domain' else ' 主机调查'), 'status': 'investigating',
                 'source': source, 'created_at': now, 'updated_at': now, 'notes': [], 'links': [], 'remediations': [],
                 'snapshots': [{'id': uuid.uuid4().hex, 'created_at': now, 'kind': 'initial', 'analysis': analysis}]}
+        return case
+
+    def create(self, ip, source, analysis):
+        case = self.new_case(ip, source, analysis)
         with self.connect() as db:
-            db.execute('INSERT INTO cases VALUES (?,?,?)', (case['id'], json.dumps(case, ensure_ascii=False), now))
+            db.execute('INSERT INTO cases VALUES (?,?,?)',
+                       (case['id'], json.dumps(case, ensure_ascii=False), case['updated_at']))
         return case
 
     def mutate(self, case_id, change):

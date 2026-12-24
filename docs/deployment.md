@@ -43,6 +43,18 @@ services:
       TRACELENS_CA_FILE: /etc/tracelens/upstream-ca.crt
 ```
 
+## 持续值守和通知
+
+Team 随应用服务定时复查，浏览器退出后仍会继续。更新到 v0.4 时请同时更新 `compose.yaml`、`deploy/gateway.sh`、应用和网关容器。网关读取 `deploy/users` 并在 `roster` 卷发布账号名称，应用不会读取密码哈希。工作区和通知订阅按账号隔离。移除账号并重建网关后，该账号不再发起新的值守复查，已在进行的查询可能完成。恢复同名账号会重新启用原任务。
+
+通知默认关闭。管理员可在部署主机的 `.env` 中设置 `TEAM_WATCH_HOOKS`，为每个账号分配可选目的地址。以下仅展示 JSON 格式，示例域名不会接收通知。
+
+```dotenv
+TEAM_WATCH_HOOKS='{"alice":{"webhook":"https://receiver.example.com/tracelens"},"bob":{"feishu":"https://open.feishu.cn/open-apis/bot/v2/hook/EXAMPLE"}}'
+```
+
+通道名为 `wecom`、`feishu` 或 `webhook`。地址含密钥，请限制 `.env` 和容器管理权限，不要将解析后的 Compose 配置发到聊天或日志。更新后重建应用容器，用户还需要在值守中心确认渠道并订阅具体任务。未分配的账号无法自行设置出站地址。详见[值守说明](watch.md)。
+
 ## 账号和升级
 
 - 增加账号时执行 `bash deploy/add-user.sh bob`，然后执行 `docker compose up -d --force-recreate gateway`。停用账号时从 `deploy/users` 移除该行并重建网关。已开始的只读任务可能继续运行到停止条件。

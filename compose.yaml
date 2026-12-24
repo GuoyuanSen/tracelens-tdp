@@ -10,8 +10,10 @@ services:
       TEAM_HOST: ${TEAM_HOST:-localhost}
       TEAM_PORT: ${TEAM_PORT:-8443}
       TEAM_TDP_URL: ${TEAM_TDP_URL:-}
+      TEAM_WATCH_HOOKS: ${TEAM_WATCH_HOOKS:-}
       TEAM_AI_URL: ${TEAM_AI_URL:-}
     volumes:
+      - roster:/roster:ro
       - workspaces:/data
       - socket:/run/tracelens
     healthcheck:
@@ -22,6 +24,7 @@ services:
       start_period: 5s
   gateway:
     image: caddy:2-alpine
+    entrypoint: ["/bin/sh", "/etc/caddy/gateway.sh"]
     restart: unless-stopped
     depends_on:
       app:
@@ -31,6 +34,8 @@ services:
     ports:
       - "${TEAM_BIND:-127.0.0.1}:${TEAM_PORT:-8443}:443"
     volumes:
+      - roster:/roster
+      - ./deploy/gateway.sh:/etc/caddy/gateway.sh:ro
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - type: bind
         source: ./deploy/users
@@ -41,6 +46,7 @@ services:
       - certificates:/data
       - socket:/run/tracelens:ro
 volumes:
+  roster:
   workspaces:
   certificates:
   socket:

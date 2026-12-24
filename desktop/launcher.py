@@ -44,6 +44,10 @@ def check_package(server, url):
         result = request(base + '/agent/' + snap)['runs'][-1]
         if result['status'] == 'finished' and result['used'] == 2:
             if '自主调查' in request(base + '/export')['markdown']:
+                task = request('/api/watch/demo', {})
+                history = request('/api/watch/history/' + task['id'])
+                if not history or not history[0]['after_action']:
+                    raise RuntimeError('Packaged watch exercise failed')
                 return
         time.sleep(.1)
     raise RuntimeError('Packaged demo did not complete')
@@ -95,9 +99,11 @@ def launch(root, directory, testing):
                 root.update_idletasks()
                 check_package(server, url)
             else:
+                server.app.watch.start()
                 root.after(200, open_browser)
                 root.mainloop()
         finally:
+            server.app.watch.stop()
             server.shutdown()
 
 

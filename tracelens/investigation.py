@@ -129,6 +129,12 @@ def markdown_report(case):
                      (e['ref'], e['time'], markdown_text(e['name'].replace('\n', ' ')), markdown_text(e['src_ip']), markdown_text(e['dest_ip']), markdown_text(e['result']), markdown_text(e['id'])))
         provenance = e.get('provenance', {})
         lines.append('  角色：%s；来源：%s；节点：%s；采集时间：%s；SHA-256：%s' % (e.get('role', {}).get('label', '未知'), markdown_text(provenance.get('source', '')), markdown_text(provenance.get('node', '')), provenance.get('collected_at'), provenance.get('sha256', '')))
+    if snap.get('watch'):
+        watch = snap['watch']
+        lines += ['', '## 持续值守', '', '任务 ' + watch['task_id'],
+                  '基准档案 %s · 快照 %s' % (watch['case_id'], watch['snapshot_id'])]
+        for key, name in [('new', '新增行为'), ('repeat', '同类再现'), ('changed', '对端或指标变化')]:
+            lines.append('- %s · %s' % (name, ', '.join(watch['refs'][key]) or '无'))
     lines += agent_report(case['snapshots'])
     lines += ['', '## 关联调查', '', markdown_text(json.dumps(case.get('links', []), ensure_ascii=False)), '', '## 处置记录（用户声明，工具未执行）', '', markdown_text(json.dumps(case.get('remediations', []), ensure_ascii=False))]
     if snap.get('remediation_comparison'):

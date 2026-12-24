@@ -16,6 +16,7 @@ from .demo import DemoClient
 from .evidence import canonical_target, enrich, remediation_comparison
 from .investigation import analyze, compare, markdown_report
 from .storage import Storage
+from .watch import Watch, brief_text
 from .tdp import AppError, TDPClient, time_range
 
 STATIC = Path(__file__).parent / 'static'
@@ -24,6 +25,8 @@ STATIC = Path(__file__).parent / 'static'
 FILES = {'/': ('index.html', 'text/html; charset=utf-8'),
          '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
          '/ui.js': ('ui.js', 'text/javascript; charset=utf-8'),
+         '/watch.js': ('watch.js', 'text/javascript; charset=utf-8'),
+         '/watch.css': ('watch.css', 'text/css; charset=utf-8'),
          '/agent.js': ('agent.js', 'text/javascript; charset=utf-8'),
          '/style.css': ('style.css', 'text/css; charset=utf-8'),
          '/favicon.svg': ('favicon.svg', 'image/svg+xml')}
@@ -36,11 +39,12 @@ RESPONSE_HEADERS = [
 
 
 class Application:
-    def __init__(self, storage):
+    def __init__(self, storage, hooks=None):
         self.storage = storage
         self.token = secrets.token_urlsafe(32)
         self.demo_anchor = int(time.time())
         self.agent = Investigator(storage, self.pivot)
+        self.watch = Watch(self, hooks)
 
     def client(self):
         config = self.storage.config()
@@ -77,6 +81,13 @@ class Application:
     def get(self, path):
         if path == '/api/bootstrap':
             return {'token': self.token, 'version': __version__, 'config': self.storage.public_config()}
+        if path == '/api/watch':
+            return self.watch.dashboard()
+        if path.startswith('/api/watch/history/'):
+            return self.watch.history(path.split('/')[-1])
+        if path.startswith('/api/watch/brief/'):
+            brief = self.watch.brief(path.split('/')[-1])
+            return {'brief': brief, 'markdown': brief_text(brief, self.watch.source())}
         if path == '/api/cases':
             return self.storage.list()
         if path.startswith('/api/cases/'):
@@ -96,6 +107,21 @@ class Application:
         raise AppError('资源不存在。', 404)
 
     def post(self, path, body):
+        if path == '/api/watch':
+            return self.watch.create(body)
+        if path == '/api/watch/channel':
+            return self.watch.channels.configure(body)
+        if path == '/api/watch/demo':
+            if self.storage.config().get('mode') != 'demo':
+                raise AppError('请先进入合成演练。')
+            return self.watch.exercise()
+        if path.startswith('/api/watch/'):
+            parts = path.strip('/').split('/')
+            if len(parts) != 4:
+                raise AppError('操作不存在。', 404)
+            if parts[3] == 'run':
+                return self.watch.run(parts[2], manual=True)
+            return self.watch.control(parts[2], parts[3], body)
         if path == '/api/mode':
             return self.storage.save_config({'mode': body.get('mode')})
         if path == '/api/config':
@@ -292,6 +318,7 @@ def main():
     os.umask(0o077)
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     server.app = Application(Storage(args.data_dir))
+    server.app.watch.start()
     print('TraceLens for TDP: http://127.0.0.1:%s' % server.server_port, flush=True)
     print('Local-only service. Press Ctrl+C to stop.', flush=True)
     try:
@@ -299,6 +326,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        server.app.watch.stop()
         server.server_close()
 
 

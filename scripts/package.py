@@ -6,8 +6,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.search(r"__version__ = '([^']+)'", (ROOT / 'tracelens/__init__.py').read_text()).group(1)
 COMMON = [
-    'README.md', 'docs/agent-v0.3.png', 'docs/architecture.md', 'docs/demo-case.md', 'docs/deployment.md',
-    'tracelens/__init__.py', 'tracelens/agent.py', 'tracelens/ai.py', 'tracelens/demo.py',
+    'README.md', 'docs/watch.md', 'docs/watch-v0.4.png', 'docs/agent-v0.3.png', 'docs/architecture.md', 'docs/demo-case.md', 'docs/deployment.md',
+    'tracelens/__init__.py', 'tracelens/agent.py', 'tracelens/watch.py', 'tracelens/notify.py',
+    'tracelens/static/watch.js', 'tracelens/static/watch.css', 'tracelens/ai.py', 'tracelens/demo.py',
     'tracelens/evidence.py', 'tracelens/investigation.py', 'tracelens/server.py',
     'tracelens/storage.py', 'tracelens/tdp.py', 'tracelens/static/agent.js',
     'tracelens/static/app.js', 'tracelens/static/ui.js', 'tracelens/static/index.html',
@@ -15,7 +16,7 @@ COMMON = [
 ]
 EDITIONS = {
     'Local': ['run.py', 'start.command', 'start.bat', '.env.example', 'pyproject.toml'],
-    'Team': ['tracelens/team.py', 'Dockerfile', '.dockerignore', 'compose.yaml', 'deploy/Caddyfile',
+    'Team': ['tracelens/team.py', 'Dockerfile', '.dockerignore', 'compose.yaml', 'deploy/Caddyfile', 'deploy/gateway.sh',
              'deploy/add-user.sh', 'deploy/team.env.example'],
 }
 

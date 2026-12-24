@@ -1,0 +1,77 @@
+/* Continuous monitoring */
+.watch-grid {display:grid; grid-template-columns:1.35fr 1fr; gap:18px; margin-bottom:20px}
+.watch-grid .panel-header h2 {display:flex; align-items:center; gap:10px}
+.watch-grid h2 .icon {color:var(--accent)}
+.watch-grid i {display:inline-block; width:8px; height:8px; border-radius:2px; background:#38c9b5; margin-right:5px}
+.watch-grid i+i {background:var(--warn)}
+.watch-grid section {display:flex; flex-direction:column}
+.watch-metrics {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding:24px 0}
+.watch-metrics>div {display:grid; gap:8px; padding-inline:20px; border-left:1px solid var(--edge)}
+.watch-metrics>div:first-child {border:0}
+.watch-metrics span {color:var(--text); font-size:13px}
+.watch-metrics strong {font:600 28px var(--mono)}
+.watch-grid .watch-metrics>div:first-child strong {color:var(--accent)}
+.watch-today,.watch-bottom,.watch-target,.watch-evidence {display:flex; align-items:center; flex-wrap:wrap; gap:10px}
+.watch-today,.watch-bottom {justify-content:space-between}
+.watch-today {margin-top:auto; border-top:1px solid var(--edge); padding:14px 20px; font-size:13px; color:var(--text)}
+.watch-today b,.watch-warn {color:var(--warn)}
+.watch-chart {display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); padding:10px 14px 14px; gap:4px; height:100%;
+  background:repeating-linear-gradient(0deg,transparent,transparent 31px,#77d6ee0d 32px)}
+.watch-chart button {display:flex; flex-direction:column; justify-content:end; align-items:center; background:transparent; color:var(--muted); border:0; padding:0; font:12px var(--mono)}
+.watch-chart button:hover,.watch-chart button:focus-visible {color:var(--accent); background:#1c354b; border-radius:6px}
+.watch-chart svg {width:100%;max-width:65px;height:116px}
+.watch-cols,.watch-row {display:grid; grid-template-columns:minmax(180px,1.3fr) minmax(116px,.85fr) 1fr 1fr minmax(268px,auto);align-items:center;gap:12px;padding:17px 22px;font-size:13px}
+.watch-cols {background:#15263b;color:var(--muted);padding-block:10px;font-size:12px}
+.watch-row {border-bottom:1px solid var(--edge)}
+.watch-row:last-child {border:0}
+.watch-row:hover {background:#14283b}
+.watch-row small,.watch-history article>small {display:block; margin-top:6px}
+.watch-row .actions {gap:7px}
+.watch-target .ip {font-size:14px}
+.watch-bottom {margin-top:10px}
+.watch-form {display:grid; gap:16px}
+.watch-form .form-footer {margin:0}
+.watch-form .ghost {color:var(--critical);margin-left:auto}
+.watch-hint {background:#0d2934;border-radius:7px;padding:14px;overflow-wrap:anywhere;font-size:13px;color:#afd4dc}
+.watch-history article {padding:18px 0; border-top:1px solid var(--edge); margin-top:16px}
+.watch-history .section-heading {margin:0 0 10px}
+.watch-history .watch-metrics {grid-template-columns:repeat(3,1fr);background:#0c1727;border-radius:7px;margin:14px 0;padding:16px 0}
+.watch-history .watch-metrics strong {font-size:19px}
+.watch-history p {margin-bottom:10px}
+.watch-history #brief-date {width:auto}
+.watch-evidence {margin-block:12px;padding:14px 18px;justify-content:space-between;font-size:13px}
+.watch-evidence summary {color:var(--text)}
+.watch-evidence details[open] {flex-basis:100%}
+@media(max-width:1140px) {
+  .watch-row,.watch-cols {grid-template-columns:minmax(145px,1.2fr) 1fr 1fr 1fr}
+  .watch-cols span:last-child {display:none}
+  .watch-row .actions {grid-column:1/-1}
+  .watch-metrics>div {padding-inline:12px}
+  .topbar nav {gap:14px}
+}
+@media(max-width:980px) {
+  .watch-grid {grid-template-columns:1fr}
+  .topbar .bar-inner {gap:10px}
+  .bar-inner nav a {font-size:13px}
+}
+@media(max-width:760px) {
+  .topbar .bar-inner,.topbar nav {gap:4px}
+  .bar-inner nav a {font-size:12px}
+  .watch-cols {display:none}
+  .watch-row {grid-template-columns:1fr 1fr; padding:16px}
+  .watch-row .watch-due::before {content:"下次复查 "; color:var(--muted)}
+  .watch-row>div:first-child {grid-column:1/-1}
+  .watch-row .watch-due {grid-column:1/-1}
+  .watch-metrics span {font-size:11px;min-height:35px}
+  .watch-metrics strong {font-size:21px}
+  .watch-metrics>div {padding-inline:8px}
+  .watch-today {padding:12px}
+  .watch-chart svg {height:85px}
+  .watch-chart button {font-size:10px}
+  .watch-exercise {align-items:flex-start;flex-direction:column}
+  .watch-row .button {padding-inline:8px;min-height:36px}
+}
+@media(max-width:360px) {
+  .bar-inner nav a {font-size:11px}
+  .watch-metrics>div {padding-inline:5px}
+}
