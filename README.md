@@ -8,14 +8,32 @@ TraceLens 是面向 ThreatBook TDP 的独立调查工作台。可以先用内置
 
 ## 下载 v0.3.0
 
+**桌面安装包已包含 Python 运行环境。** 安装后打开 TraceLens，工作台会在默认浏览器中启动。小窗口用于重新打开工作台或退出本地服务，使用时请保留该窗口。
+
+| 系统 | 安装步骤 | 下载 |
+| --- | --- | --- |
+| Windows x64 | 运行安装向导，从开始菜单打开 TraceLens | [下载 EXE](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.3.0/TraceLens-Windows-x64-v0.3.0-Setup.exe) |
+| macOS · Apple 芯片 | M 系列 Mac，打开 DMG 后将 TraceLens 拖入 Applications | [下载 DMG](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.3.0/TraceLens-macOS-arm64-v0.3.0.dmg) |
+| macOS · Intel | Intel Mac，打开 DMG 后将 TraceLens 拖入 Applications | [下载 DMG](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.3.0/TraceLens-macOS-x64-v0.3.0.dmg) |
+
+在 Mac 的苹果菜单中打开“关于本机”，显示“芯片”时选择 Apple 芯片版，显示 Intel 处理器时选择 Intel 版。
+
+> **签名说明**　Windows 安装包未使用发行证书签名。macOS 应用采用临时签名，未经 Apple 公证。系统可能提示无法验证开发者或阻止启动。请按组织安全策略选择安装方式，如有需要可使用下面的 Local 源码包。
+
+[桌面构建源码](https://github.com/GuoyuanSen/tracelens-tdp/tree/3a6945550b077c0d8e344c30fa5004cd1c9b86d4/desktop) · [Windows 安装验证](https://github.com/GuoyuanSen/tracelens-tdp/actions/runs/51560064084/job/159352801167)
+
+桌面包基于 v0.3.0 补充了启动器和 SQLite 连接释放修复。Windows 包由 GitHub Actions 构建，两个 Mac 包在 Apple 芯片 Mac 上分别以 arm64 和 x86_64 环境构建并自检。原版 ZIP 和标签保留不变。
+
+### 源码和私有部署
+
 | 版本 | 使用场景 | 运行要求 | 下载 |
 | --- | --- | --- | --- |
-| **Local 本地版** | 个人工作台、离线演练，免登录 | Python 3.9+，支持 macOS、Windows 和 Linux | [下载 Local ZIP](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.3.0/TraceLens-Local-v0.3.0.zip) |
+| **Local 源码版** | 个人工作台、离线演练，免登录 | Python 3.9+，支持 macOS、Windows 和 Linux | [下载 Local ZIP](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.3.0/TraceLens-Local-v0.3.0.zip) |
 | **Team 私有部署版** | 可信内网小团队，按账号隔离配置和档案 | 管理员使用 Docker Compose 部署，成员通过 HTTPS 登录 | [下载 Team ZIP](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.3.0/TraceLens-Team-v0.3.0.zip) |
 
 [发布说明及 SHA-256 校验值](https://github.com/GuoyuanSen/tracelens-tdp/releases/tag/v0.3.0) · [本地版快速开始](#本地版快速开始) · [Team 部署指南](docs/deployment.md) · [演练手册](docs/demo-case.md)
 
-两个 ZIP 分别包含对应版本的源码和启动文件。GitHub 自动生成的 **Source code** 包含完整开发仓库。
+两个 ZIP 分别包含对应版本的源码和启动文件。GitHub 自动生成的 **Source code** 对应 v0.3.0 原始标签。桌面启动器和打包脚本在发布后补充，见上方桌面构建源码。
 
 ## 自主调查 Agent
 
@@ -57,7 +75,9 @@ TraceLens 是面向 ThreatBook TDP 的独立调查工作台。可以先用内置
 
 ## 本地版快速开始
 
-安装 Python 3.9 或更新版本，解压 Local ZIP，在解压后的目录中启动。无需第三方运行依赖或 Node.js。
+使用桌面安装包时，直接打开安装好的 TraceLens。服务只监听 `127.0.0.1`，启动时自动选择可用端口。点击 **打开工作台** 可重新打开浏览器，点击 **退出** 可停止服务。升级前请先退出旧实例并备份数据。桌面安装包和 Local 源码版使用相同的默认数据目录。
+
+如使用 **Local 源码版**，请安装 Python 3.9 或更新版本，解压 Local ZIP，在解压后的目录中启动。无需第三方运行依赖或 Node.js。
 
 | 系统 | 启动方式 |
 | --- | --- |
