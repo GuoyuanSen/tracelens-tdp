@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'desktop/**'
+      - 'tracelens/storage.py'
       - '.github/workflows/desktop.yml'
 
 permissions:

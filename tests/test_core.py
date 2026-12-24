@@ -4,6 +4,7 @@ import hmac
 import json
 import os
 from pathlib import Path
+import sqlite3
 import tempfile
 import threading
 import time
@@ -143,6 +144,20 @@ class StorageTests(unittest.TestCase):
         self.case=self.store.create(TARGET,CONFIG['tdp_url'],analysis())
 
     def tearDown(self): self.temp.cleanup()
+
+    def test_connections_close_after_commit_and_rollback(self):
+        with self.store.connect() as first:
+            first.execute("INSERT INTO cases VALUES ('temporary', '{}', 0)")
+        with self.assertRaises(sqlite3.ProgrammingError):
+            first.execute('SELECT 1')
+        with self.assertRaises(RuntimeError):
+            with self.store.connect() as second:
+                second.execute("DELETE FROM cases WHERE id='temporary'")
+                raise RuntimeError('abort')
+        with self.assertRaises(sqlite3.ProgrammingError):
+            second.execute('SELECT 1')
+        with self.store.connect() as third:
+            self.assertEqual(third.execute("SELECT count(*) FROM cases WHERE id='temporary'").fetchone()[0], 1)
 
     def test_secret_fields_never_returned(self):
         result=json.dumps(self.store.public_config())

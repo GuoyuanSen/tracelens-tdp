@@ -1,4 +1,5 @@
 """Local configuration and transactional case storage outside the source tree."""
+from contextlib import closing, contextmanager
 import json
 import os
 from pathlib import Path
@@ -26,10 +27,12 @@ class Storage:
             db.execute('CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, document TEXT NOT NULL, updated_at INTEGER NOT NULL)')
         os.chmod(self.db_path, 0o600)
 
+    @contextmanager
     def connect(self):
-        db = sqlite3.connect(str(self.db_path), timeout=10)
-        db.execute('PRAGMA busy_timeout=10000')
-        return db
+        # SQLite's own context manager ends the transaction but leaves the handle open.
+        with closing(sqlite3.connect(str(self.db_path), timeout=10)) as db, db:
+            db.execute('PRAGMA busy_timeout=10000')
+            yield db
 
     def overrides(self):
         if self.managed is not None:
