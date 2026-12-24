@@ -118,6 +118,17 @@ class MemoryTests(unittest.TestCase):
         self.assertFalse(any(s['possible_repeat'] for s in self.mem.context(DEMO_SOURCE,key(duplicate))['signals']))
         self.assertIn('知识 '+ids['knowledge_id'],self.app.get('/api/cases/'+case['id']+'/export')['markdown'])
 
+    def test_equal_scoring_unreviewed_copies_cannot_bury_a_current_judgment(self):
+        original=self.store.create(HOST,DEMO_SOURCE,check([make_event('original')]))
+        self.decide(original)
+        for n in range(25):
+            self.store.create(HOST,DEMO_SOURCE,check([make_event(str(n),NOW-50)]))
+        latest=self.store.create(HOST,DEMO_SOURCE,check([make_event('latest',NOW-1)]))
+        matches=self.mem.context(DEMO_SOURCE,key(latest))['similar']
+        self.assertEqual(len(matches),10)
+        self.assertEqual(matches[0]['snapshot_id'],key(original)['snapshot_id'])
+        self.assertEqual(matches[0]['score'],matches[1]['score'])
+
     def test_recall_reads_cited_evidence_in_the_same_transaction(self):
         ids=self.sample()
         connect=self.store.connect

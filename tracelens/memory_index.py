@@ -271,5 +271,7 @@ class Index:
             if score['score']:
                 decision = self.decision(db,source,sid)
                 matches.append({**summary(other),**score,'decision':decision})
-        matches.sort(key=lambda m:(-m['score'],-m['time'],m['snapshot_id']))
+        # Repeated, unreviewed query snapshots must not crowd out equal-scoring human findings.
+        matches.sort(key=lambda m:(-m['score'],not (m['decision'] and m['decision']['active']),
+                                   -m['time'],m['snapshot_id']))
         return matches[:limit] if limit is not None else matches
