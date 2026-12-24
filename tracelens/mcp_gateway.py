@@ -1,0 +1,254 @@
+"""Per-workspace MCP controls, credentials, policy enforcement and redacted audit."""
+import hashlib
+import hmac
+import json
+from pathlib import Path
+import re
+import secrets
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+from .demo import DEMO_SOURCE
+from .mcp_tools import TOOLS, WRITES, ToolCall, definitions
+from .tdp import AppError
+
+DEFAULTS = {'enabled': False, 'live': False, 'mask': True, 'hours': 24, 'rows': 20,
+            'budget': 2, 'rpm': 30, 'tools': [name for name in TOOLS if name not in WRITES]}
+LIMITS = {'hours': (1, 168), 'rows': (1, 50), 'budget': (1, 8), 'rpm': (1, 120)}
+TOKEN = re.compile(r'tlm5\.([a-z][a-z0-9_-]{0,31})\.([a-f0-9]{32})\.([A-Za-z0-9_-]{43})')
+
+
+class Gateway:
+    def __init__(self, app, account=None, origin=None):
+        self.app = app
+        self.storage = app.storage
+        self.account = account or 'local'
+        self.origin = origin
+        self._preview = None
+        self._lock = threading.Lock()
+        with self.storage.connect() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS mcp_policy (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS mcp_tokens (id TEXT PRIMARY KEY, digest TEXT NOT NULL,
+                    name TEXT NOT NULL, source TEXT NOT NULL, writes INTEGER NOT NULL, expires INTEGER NOT NULL,
+                    created INTEGER NOT NULL, revoked INTEGER, seen INTEGER, unmasked INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS mcp_audit (id INTEGER PRIMARY KEY, at INTEGER NOT NULL,
+                    actor TEXT NOT NULL, transport TEXT NOT NULL, tool TEXT NOT NULL, status TEXT NOT NULL, ms INTEGER);
+                CREATE INDEX IF NOT EXISTS mcp_time ON mcp_audit(at);
+                CREATE TABLE IF NOT EXISTS mcp_aliases (owner TEXT NOT NULL, alias TEXT NOT NULL,
+                    target TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(owner,alias));
+            """)
+
+    def policy(self):
+        with self.storage.connect() as db:
+            row = db.execute('SELECT data FROM mcp_policy WHERE id=1').fetchone()
+        return json.loads(row[0]) if row else {**DEFAULTS, 'tools': DEFAULTS['tools'][:]}
+
+    def live_source(self):
+        c = self.storage.config()
+        if c.get('mode') == 'demo' or not all(c.get(k) for k in ('tdp_url', 'tdp_key', 'tdp_secret')):
+            return None
+        return c['tdp_url'].rstrip('/')
+
+    def configure(self, data):
+        if set(data) - set(DEFAULTS) - {'consent'} or not set(DEFAULTS) <= set(data):
+            raise AppError('请提交完整的 MCP 策略。')
+        policy = {k: data[k] for k in DEFAULTS}
+        if any(type(policy[k]) is not bool for k in ('enabled', 'live', 'mask')):
+            raise AppError('开关值无效。')
+        for key, (low, high) in LIMITS.items():
+            if type(policy[key]) is not int or not low <= policy[key] <= high:
+                raise AppError('限制值超出允许范围。')
+        tools = policy['tools']
+        if not isinstance(tools, list) or not all(isinstance(t, str) and t in TOOLS for t in tools):
+            raise AppError('工具名称无效。')
+        policy['tools'] = [t for t in TOOLS if t in tools]
+        if policy['live'] and policy['enabled'] and (not self.live_source() or data.get('consent') is not True):
+            raise AppError('请先切换到真实平台，并明确允许客户端处理数据。')
+        with self.storage.connect() as db:
+            db.execute('INSERT OR REPLACE INTO mcp_policy VALUES (1,?)', (json.dumps(policy),))
+        return policy
+
+    def issue(self, body):
+        policy = self.policy()
+        name, days, mode = body.get('name'), body.get('days'), body.get('mode')
+        writes = body.get('writes', False)
+        if not policy['enabled']:
+            raise AppError('请先启用 MCP 服务。')
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 48 or not name.isprintable() or 'tlm5.' in name:
+            raise AppError('请填写 1–48 字的客户端名称。')
+        if type(days) is not int or not 1 <= days <= 90 or mode not in ('demo','live') or type(writes) is not bool:
+            raise AppError('请选择有效的数据范围和有效期。')
+        if writes and not WRITES.intersection(policy['tools']):
+            raise AppError('需要先在工具管理中启用调查工具。')
+        source = DEMO_SOURCE
+        if mode == 'live':
+            source = self.live_source()
+            if not source or not policy['live'] or body.get('consent') is not True:
+                raise AppError('真实数据需要单独授权。')
+        unmasked = mode == 'live' and not policy['mask']
+        if unmasked and body.get('show_targets') is not True:
+            raise AppError('请明确确认允许客户端读取完整 IP 和域名。')
+        key = uuid.uuid4().hex
+        token = 'tlm5.%s.%s.%s' % (self.account, key, secrets.token_urlsafe(32))
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        now = int(time.time())
+        with self.storage.connect() as db:
+            db.execute('INSERT INTO mcp_tokens VALUES (?,?,?,?,?,?,?,NULL,NULL,?)',
+                       (key, digest, name.strip(), source, writes, now + days * 86400, now, unmasked))
+        return {'token': token, 'id': key, 'expires': now + days * 86400}
+
+    def revoke(self, key):
+        if not isinstance(key, str):
+            raise AppError('令牌不存在。', 404)
+        with self.storage.connect() as db:
+            result = db.execute('UPDATE mcp_tokens SET revoked=? WHERE id=? AND revoked IS NULL',
+                                (int(time.time()), key))
+            if not result.rowcount:
+                raise AppError('令牌不存在或已撤销。', 404)
+            db.execute('DELETE FROM mcp_aliases WHERE owner=?', (key,))
+        return {'revoked': True}
+
+    def authenticate(self, token):
+        match = TOKEN.fullmatch(token) if isinstance(token, str) else None
+        if not match or match[1] != self.account:
+            raise AppError('MCP 令牌无效。', 401)
+        now = int(time.time())
+        with self.storage.connect() as db:
+            row = db.execute('SELECT digest,source,writes,unmasked,expires FROM mcp_tokens WHERE id=? AND expires>? AND revoked IS NULL',
+                             (match[2], now)).fetchone()
+            if not row or not hmac.compare_digest(row[0], hashlib.sha256(token.encode()).hexdigest()):
+                raise AppError('MCP 令牌无效或已过期。', 401)
+            policy = self.policy()
+            if not policy['enabled'] or (row[1] != DEMO_SOURCE and (
+                    not policy['live'] or row[1] != self.live_source())):
+                raise AppError('MCP 已停用或授权的数据源不可用。', 403)
+            cursor = db.execute('UPDATE mcp_tokens SET seen=? WHERE id=? AND revoked IS NULL AND expires>?',
+                                (now, match[2], now))
+            if not cursor.rowcount:
+                raise AppError('MCP 令牌已撤销。', 401)
+            expiry = row[4]
+        if not row[2]:
+            policy['tools'] = [name for name in policy['tools'] if name not in WRITES]
+        policy['mask'] = policy['mask'] or not row[3]
+        return policy, {'id': match[2], 'digest': row[0], 'source': row[1], 'expires': expiry}
+
+    def may_continue(self, principal, hours, budget):
+        if principal['id'] == 'preview':
+            return True
+        policy = self.policy()
+        if (not policy['enabled'] or 'start_investigation' not in policy['tools']
+                or policy['hours'] < hours or policy['budget'] < budget or not self.app.watch.allowed()):
+            return False
+        if principal['source'] != DEMO_SOURCE and (
+                not policy['live'] or self.live_source() != principal['source']):
+            return False
+        with self.storage.connect() as db:
+            return bool(db.execute('SELECT 1 FROM mcp_tokens WHERE id=? AND revoked IS NULL AND expires>? AND writes=1',
+                                   (principal['id'], int(time.time()))).fetchone())
+
+    def _reserve(self, actor, transport, name, policy):
+        now = int(time.time())
+        with self.storage.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            count = db.execute("SELECT COUNT(*) FROM mcp_audit WHERE at>? AND transport!='preview' AND status!='limited'",
+                               (now-60,)).fetchone()[0]
+            status = 'pending' if transport == 'preview' or count < policy['rpm'] else 'limited'
+            slot = db.execute('INSERT INTO mcp_audit(at,actor,transport,tool,status) VALUES (?,?,?,?,?)',
+                              (now, actor, transport, name if name in TOOLS else 'unknown', status)).lastrowid
+            db.execute('DELETE FROM mcp_audit WHERE id<=? AND (at<=? OR status=?)',
+                       (slot-2000, now-60, 'limited'))
+        if status == 'limited':
+            raise AppError('请求过于频繁。', 429)
+        return slot
+
+    def invoke(self, policy, principal, transport, name, arguments):
+        started = time.monotonic()
+        slot = self._reserve(principal['id'], transport, name, policy)
+        status = 'denied'
+        try:
+            if name not in policy['tools']:
+                raise AppError('未授权的工具。', 403)
+            status = 'failed'
+            app = self._sandbox() if transport == 'preview' else self.app
+            result = ToolCall(app, policy, principal).run(name, arguments)
+            status = 'ok'
+            return result
+        finally:
+            with self.storage.connect() as db:
+                db.execute('UPDATE mcp_audit SET status=?,ms=? WHERE id=?',
+                           (status, int((time.monotonic()-started)*1000), slot))
+
+    def _sandbox(self):
+        # A separate dataset, never the regular archive, client, scheduler or notification channels.
+        from .server import Application
+        from .storage import Storage
+        with self._lock:
+            if self._preview is None:
+                self._temp = tempfile.TemporaryDirectory(prefix='tracelens-preview-')
+                sample = Application(Storage(self._temp.name, managed={'tdp_url':'', 'ai_url':''}))
+                sample.post('/api/mode', {'mode':'demo'})
+                sample.watch.exercise()
+                self._preview = sample
+            return self._preview
+
+    def preview(self, body):
+        name = body.get('name')
+        if not isinstance(name, str) or name not in TOOLS:
+            raise AppError('未知工具。')
+        sample = self._sandbox()
+        task = sample.watch.dashboard()['tasks'][0]
+        case = sample.storage.get(task['last']['case_id'])
+        snap = case['snapshots'][0]
+        args = body.get('arguments')
+        if args is None:
+            args = {}
+            if name in ('get_case','get_evidence','start_investigation','get_investigation_status'):
+                args.update(case_id=case['id'], snapshot_id=snap['id'])
+            if name == 'get_evidence':
+                args['ref'] = 'E001'
+            if name == 'get_investigation_status':
+                if not snap.get('agent_runs'):
+                    raise AppError('请先在演练中执行 start_investigation。')
+                args['run_id'] = snap['agent_runs'][-1]['id']
+            if name == 'get_watch_history':
+                args['task_id'] = task['id']
+            if name in ('investigate_host','investigate_domain'):
+                args['target'] = '192.0.2.10' if name == 'investigate_host' else 'c2-demo.example.com'
+        policy = {**DEFAULTS, 'tools': list(TOOLS)}
+        result = self.invoke(policy, {'id':'preview','source':DEMO_SOURCE}, 'preview', name, args)
+        return {'arguments': args, 'result': result}
+
+    def status(self):
+        now = int(time.time())
+        policy = self.policy()
+        with self.storage.connect() as db:
+            tokens = [{'id': key, 'name': name, 'mode': 'demo' if source == DEMO_SOURCE else 'live',
+                       'writes': bool(writes), 'expires': expires, 'seen': seen, 'created': created,
+                       'active': not revoked and expires > now, 'revoked': bool(revoked), 'unmasked': bool(unmasked)}
+                      for key,name,source,writes,expires,created,seen,revoked,unmasked in db.execute(
+                      'SELECT id,name,source,writes,expires,created,seen,revoked,unmasked FROM mcp_tokens ORDER BY rowid DESC')]
+            audit = [{'at': at, 'actor': actor, 'transport': transport, 'tool': tool, 'status': status, 'ms': ms}
+                     for at,actor,transport,tool,status,ms in db.execute(
+                     'SELECT at,actor,transport,tool,status,ms FROM mcp_audit ORDER BY id DESC LIMIT 100')]
+            count = db.execute("SELECT count(*) FROM mcp_audit WHERE at>=? AND transport!='preview'",(now-86400,)).fetchone()[0]
+        return {'policy': policy, 'definitions': definitions(policy), 'tokens': tokens, 'audit': audit, 'now': now,
+                'calls': count, 'live_ready': bool(self.live_source()), 'connection': self.connection(),
+                'live_source': self.live_source(), 'write_tools': sorted(WRITES)}
+
+    def connection(self):
+        if self.origin:
+            return {'transport':'http', 'url':self.origin + '/mcp'}
+        if getattr(sys, 'frozen', False):
+            exe = Path(sys.executable)
+            if sys.platform == 'win32':
+                exe = exe.with_name('TraceLens-MCP.exe')
+            args = ['--mcp']
+        else:
+            exe = Path(sys.executable)
+            script = Path(__file__).resolve().parents[1]/'run.py'
+            args = [str(script), '--mcp'] if script.is_file() else ['-m', 'tracelens.server', '--mcp']
+        return {'transport':'stdio', 'command':str(exe), 'args':args + ['--data-dir', str(self.storage.directory)]}

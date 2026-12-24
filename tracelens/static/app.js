@@ -1,3 +1,4 @@
+import {createMcpUI} from './mcp.js';
 import {createWatchUI, watchEvidence} from './watch.js';
 import {esc, stamp, localInput, inputField, badge, icon, welcome} from './ui.js';
 import {agentPage, agentPanel, isActive} from './agent.js';
@@ -9,6 +10,8 @@ const statuses = {investigating:'调查中', monitoring:'持续观察', closed:'
 const directions = {in:'外部攻击', out:'失陷破坏', lateral:'内网渗透'};
 const severities = ['信息','低危','中危','高危','严重'];
 let toastTimer,agentTimer;
+const mcp=createMcpUI({api,modal,toast});
+$('#dialog').addEventListener('close',()=>{if($('#issued-key')) $('#dialog-content').replaceChildren();});
 const watch = createWatchUI({state,api,modal,closeModal,toast,setConfig,currentSnapshot});
 function toast(text, error=false) { const el=$('#toast'); el.textContent=text; el.className='toast'+(error?' error':''); el.hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.hidden=true,6000); }
 function windowRange() {const end=Math.floor(Date.now()/1000);return {time_from:end-state.hours*3600,time_to:end};}
@@ -54,14 +57,18 @@ async function route() {
   clearTimeout(agentTimer);
   const [page,id,tab,snapshotId]=location.hash.replace('#','').split('/');
   document.querySelectorAll('[data-nav]').forEach(el=>el.classList.toggle('active',el.dataset.nav===(page==='case'?'cases':page||'overview')));
-  const label=({overview:'调查总览',agent:'自主调查',watch:'值守中心',cases:'调查档案',case:'调查详情',settings:'连接设置'})[page]||'调查总览';
+  const label=({overview:'调查总览',agent:'自主调查',watch:'值守中心',mcp:'MCP 管理',cases:'调查档案',case:'调查详情',settings:'连接设置'})[page]||'调查总览';
   document.title=label+' · TraceLens';
   for(const node of document.querySelectorAll('[data-nav]')) {
     if(node.classList.contains('active')) node.setAttribute('aria-current','page');
     else node.removeAttribute('aria-current');
   }
+  const nav=document.querySelector('nav');
+  const selected=nav.querySelector('.active');
+  if(selected && nav.scrollWidth>nav.clientWidth) nav.scrollLeft=selected.offsetLeft-nav.offsetLeft-(nav.clientWidth-selected.clientWidth)/2;
   $('#main').innerHTML=busy('正在加载…');
   try {
+    if(page==='mcp') return await mcp.show();
     if(page==='watch') return await watch.show();
     if(page==='agent') {
       const cases=await api('/api/cases');
@@ -269,6 +276,7 @@ async function previewAI() {const data=await api(`/api/cases/${state.case.id}/ai
 document.addEventListener('click',event=>{
   const button=event.target.closest('[data-action]');if(!button)return;
   const name=button.dataset.action;
+  if(name.startsWith('mcp-')) return action(button,()=>mcp.click(button));
   if(name.startsWith('watch-')) return action(button,()=>watch.click(button));
   if(name==='preset'){
     $('#agent-target').value=button.dataset.ip;
@@ -342,6 +350,7 @@ document.addEventListener('submit',event=>{
   event.preventDefault();const form=event.target,button=form.querySelector('button[type="submit"]');
   const values=Object.fromEntries(new FormData(form));
   action(button,async()=>{
+    if(form.id.startsWith('mcp-')) return mcp.submit(form,values);
     if(['watch-form','channel-form'].includes(form.id)) return watch.submit(form,values);
     if(form.id==='agent-form') return launchAgent(form,values);
     if(form.id==='settings-form'){values.clear_ai_key=values.clear_ai_key==='on';const config=await api('/api/config',values);setConfig(config);renderSettings();toast('连接配置已保存');}
@@ -356,6 +365,7 @@ document.addEventListener('submit',event=>{
   });
 });
 document.addEventListener('change',event=>{
+  mcp.change(event.target);
   watch.change(event.target);
   if(event.target.matches('#case-filter-status,#agent-only')) filterCases();
   if(event.target.id==='hours'){state.hours=Number(event.target.value);state.page=1;loadOverview().catch(e=>toast(e.message,true));}

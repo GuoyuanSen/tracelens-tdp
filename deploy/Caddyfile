@@ -6,12 +6,19 @@
 https://{$TEAM_HOST:localhost} {
     tls internal
 
-    basic_auth {
-        import /etc/caddy/users
+    handle /mcp {
+        reverse_proxy unix//run/tracelens/http.sock {
+            header_up -TraceLensUser
+        }
     }
 
-    reverse_proxy unix//run/tracelens/http.sock {
-        header_up -Authorization
-        header_up TraceLensUser {http.auth.user.id}
+    handle {
+        basic_auth {
+            import /etc/caddy/users
+        }
+        reverse_proxy unix//run/tracelens/http.sock {
+            header_up -Authorization
+            header_up TraceLensUser {http.auth.user.id}
+        }
     }
 }

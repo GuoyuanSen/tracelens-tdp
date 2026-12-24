@@ -1,0 +1,45 @@
+"""Exercise a packaged stdio executable using a temporary, demo-only workspace."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+from tracelens.mcp_tools import TOOLS
+from tracelens.server import Application
+from tracelens.storage import Storage
+
+
+def check(command):
+    with tempfile.TemporaryDirectory() as directory:
+        app = Application(Storage(directory))
+        app.mcp.configure({**app.mcp.policy(), 'enabled':True, 'tools':list(TOOLS)})
+        key = app.mcp.issue({'name':'Desktop check', 'mode':'demo', 'writes':True, 'days':1})
+        env = {k:v for k,v in os.environ.items() if not k.startswith('TRACELENS_')}
+        env['TRACELENS_MCP_TOKEN'] = key['token']
+        items = [
+            {'id':1, 'method':'initialize', 'params':{'protocolVersion':'2025-11-25', 'capabilities':{},
+                                                     'clientInfo':{'name':'test','version':'1'}}},
+            {'method':'notifications/initialized'},
+            {'id':2, 'method':'tools/list'},
+            {'id':3, 'method':'tools/call','params':{'name':'investigate_host','arguments':{'target':'192.0.2.10'}}},
+        ]
+        data = ''.join(json.dumps({'jsonrpc':'2.0', **item}) + '\n' for item in items)
+        result = subprocess.run([*command, '--mcp', '--data-dir', directory], input=data.encode(),
+                                stdout=subprocess.PIPE, env=env, timeout=45, check=True)
+        replies = [json.loads(line) for line in result.stdout.splitlines()]
+        if [r['id'] for r in replies] != [1,2,3]:
+            raise RuntimeError('Unexpected JSON-RPC framing')
+        if {t['name'] for t in replies[1]['result']['tools']} != set(TOOLS):
+            raise RuntimeError('Incomplete MCP catalog')
+        host = replies[2]['result']['structuredContent']
+        if host['mode'] != 'demo' or not host['refs']:
+            raise RuntimeError('Demo query failed')
+        print('MCP stdio handshake, 12 tools and demo investigation OK')
+
+
+if __name__ == '__main__':
+    check(sys.argv[1:] or [sys.executable, str(ROOT/'run.py')])

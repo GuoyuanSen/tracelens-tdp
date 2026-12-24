@@ -411,10 +411,10 @@ class Watch:
                               (task_id,)).fetchall()
         return [json.loads(row[0]) for row in rows]
 
-    def brief(self, day):
+    def brief(self, day, source=None):
         if not isinstance(day, str) or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', day):
             raise AppError('日期格式错误。')
-        source = self.source()
+        source = self.source() if source is None else source
         with self.storage.connect() as db:
             rows = db.execute('SELECT doc FROM watch_daily WHERE source=? AND day=? ORDER BY target',
                               (source, day))

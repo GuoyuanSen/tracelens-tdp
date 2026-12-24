@@ -112,6 +112,9 @@ def main():
     if getattr(sys, 'frozen', False):
         import certifi
         os.environ.setdefault('SSL_CERT_FILE', certifi.where())
+    if '--mcp' in sys.argv:
+        from tracelens.server import main as serve
+        return serve()
     testing = '--self-test' in sys.argv
     root = tk.Tk()
     try:

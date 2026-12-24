@@ -43,6 +43,12 @@ services:
       TRACELENS_CA_FILE: /etc/tracelens/upstream-ca.crt
 ```
 
+## 接入 MCP 客户端
+
+升级至 v0.5 时同时更新 `deploy/Caddyfile`、`compose.yaml` 和应用，重建网关和应用。`/mcp` 仅接受当前账号签发的独立 Bearer 令牌，Caddy 不将浏览器身份头传入此入口。其余站点和 `/api/mcp/*` 管理路径仍通过 Basic Auth 和应用会话保护。
+
+用户需在管理中心明确启用 MCP，选择工具、创建令牌并授权数据来源。不要在反向代理或网关日志中记录 Authorization、请求正文和响应正文。请保留站点 HTTPS、Host 和 Origin 检查。当前没有 OAuth 登录，客户端需能发送 Bearer 请求头。见[MCP 接入手册](mcp.md)。
+
 ## 持续值守和通知
 
 Team 随应用服务定时复查，浏览器退出后仍会继续。更新到 v0.4 时请同时更新 `compose.yaml`、`deploy/gateway.sh`、应用和网关容器。网关读取 `deploy/users` 并在 `roster` 卷发布账号名称，应用不会读取密码哈希。工作区和通知订阅按账号隔离。移除账号并重建网关后，该账号不再发起新的值守复查，已在进行的查询可能完成。恢复同名账号会重新启用原任务。

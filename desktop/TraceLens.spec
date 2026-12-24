@@ -12,7 +12,12 @@ a = Analysis([str(root / 'desktop' / 'launcher.py')], pathex=[str(root)],
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [('X utf8', None, 'OPTION')], exclude_binaries=True, name='TraceLens',
           console=False, upx=False, icon=icon)
-bundle = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='TraceLens')
+executables = [exe]
+if sys.platform == 'win32':
+    # A windowed Windows bootloader has no standard streams. Ship a separate console entry.
+    executables.append(EXE(pyz, a.scripts, [('X utf8', None, 'OPTION')], exclude_binaries=True,
+                           name='TraceLens-MCP', console=True, upx=False, icon=icon))
+bundle = COLLECT(*executables, a.binaries, a.datas, strip=False, upx=False, name='TraceLens')
 if sys.platform == 'darwin':
     app = BUNDLE(bundle, name='TraceLens.app', icon=icon, version=__version__,
                  bundle_identifier='io.github.guoyuansen.tracelens',

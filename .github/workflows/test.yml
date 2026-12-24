@@ -17,6 +17,8 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Run offline tests
         run: python -m unittest discover -s tests -v
+      - name: Exercise stdio transport
+        run: python scripts/verify_mcp.py
       - name: Check JavaScript syntax
         run: |
           for file in tracelens/static/*.js; do node --input-type=module --check < "$file"; done

@@ -8,6 +8,14 @@
 
 业务成功要求 HTTP 成功且 `response_code` 为 0。错误只返回受控提示，不返回包含签名的完整 URL 或远端原始错误。网络超时 30 秒，响应体最多 8 MB，不跟随重定向。
 
+## MCP 接入
+
+Local 用独立标准输入输出进程，Team 通过 Caddy 的精确 `/mcp` 路径将 Bearer 请求送至应用，管理 API 仍走原来的网页登录与防跨站检查。每次请求校验用户范围、令牌摘要、过期与撤销、服务开关和来源。工具调用再校验工作区配额、工具开关、写入授权和参数。外部响应只选择结构化字段。客户端不能设定上游 URL 或执行任意查询。
+
+实现 JSON-RPC 工具子集，支持 `initialize` 和 `notifications/initialized` 握手、`ping`、`tools/list` 和 `tools/call`，并支持 `server/discover` 及 2026-07-28 请求元数据。HTTP 使用无状态的 JSON 响应，不建立持续 SSE 连接。长调查通过轮次编号轮询。stdio 子进程不会启动另一份值守调度器。
+
+浏览器和 stdio 进程共享 SQLite 调查执行标识。启动前短事务占用工作区，每次追加查询时续期并检查停止请求与 MCP 授权。进程异常中断后最长约 3 分钟释放占用，不自动重放。具体使用方法见 [MCP 接入手册](mcp.md)。
+
 ## 调查模型
 
 每份 case 有数据来源、目标 IP、人工状态、备注及不可覆盖的 evidence snapshots。

@@ -10,6 +10,7 @@ import threading
 from urllib.parse import urlsplit
 
 from .notify import checked_url
+from .mcp_protocol import http as mcp_http
 from .server import Application, FILES, RESPONSE_HEADERS, STATIC
 from .storage import Storage
 from .tdp import AppError, validate_url
@@ -42,7 +43,7 @@ class Team:
         with self.lock:
             if account not in self.apps:
                 app = Application(Storage(self.root / account, managed=self.managed),
-                                  hooks=self.hooks.get(account, {}))
+                                  hooks=self.hooks.get(account, {}), account=account, origin=self.origin)
                 if self.roster:
                     app.watch.allowed = lambda: account in self.accounts()
                     app.watch.start()
@@ -108,6 +109,11 @@ class Team:
         return app.post(path, body), None
 
     def __call__(self, env, start_response):
+        if env.get('PATH_INFO') == '/mcp':
+            status, headers, payload = mcp_http(self, env)
+            start_response('%d %s' % (status, HTTPStatus(status).phrase),
+                           RESPONSE_HEADERS + headers + [('Content-Length', str(len(payload)))])
+            return [payload]
         status, mime = 200, None
         try:
             data, mime = self.dispatch(env)

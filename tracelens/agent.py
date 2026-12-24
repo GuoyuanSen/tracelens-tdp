@@ -167,8 +167,29 @@ class Investigator:
         self.lock = threading.Lock()
         self.active_id = None
         self.cancel = threading.Event()
+        with self.storage.connect() as db:
+            db.execute('''CREATE TABLE IF NOT EXISTS investigation_lease (
+                slot INTEGER PRIMARY KEY, run_id TEXT NOT NULL, expires INTEGER NOT NULL, cancelled INTEGER NOT NULL)''')
 
-    def start(self, case, body):
+    def _claim(self, run_id):
+        now = int(time.time())
+        with self.storage.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('DELETE FROM investigation_lease WHERE expires<=?', (now,))
+            if db.execute('SELECT 1 FROM investigation_lease').fetchone():
+                raise AppError('当前工作区已有自主调查正在执行。', 409)
+            db.execute('INSERT INTO investigation_lease VALUES (1,?,?,0)', (run_id, now + 180))
+
+    def _release(self, run_id):
+        with self.storage.connect() as db:
+            db.execute('DELETE FROM investigation_lease WHERE run_id=?', (run_id,))
+
+    def _continue(self, run_id):
+        with self.storage.connect() as db:
+            return bool(db.execute('UPDATE investigation_lease SET expires=? WHERE run_id=? AND cancelled=0',
+                                   (int(time.time())+180, run_id)).rowcount)
+
+    def start(self, case, body, authorize=None):
         if set(body) - {'snapshot_id', 'budget', 'max_depth', 'use_ai'}:
             raise AppError('不支持自定义查询对象或参数。')
         snap = snapshot_for(case, body.get('snapshot_id'))
@@ -181,15 +202,22 @@ class Investigator:
             def attach(item):
                 origin = snapshot_for(item, snap['id'])
                 origin.setdefault('agent_runs', []).append(run)
-            self.storage.mutate(case['id'], attach)
+            if run['status'] == 'running':
+                self._claim(run['id'])
+            try:
+                self.storage.mutate(case['id'], attach)
+            except Exception:
+                self._release(run['id'])
+                raise
             initial = copy.deepcopy(run)
             if run['status'] == 'running':
                 self.active_id = run['id']
                 self.cancel.clear()
-                worker = threading.Thread(target=self._execute, args=(plan,), daemon=True)
+                worker = threading.Thread(target=self._execute, args=(plan,authorize), daemon=True)
                 try:
                     worker.start()
                 except RuntimeError:
+                    self._release(run['id'])
                     self.active_id = None
                     plan.finish('failed', '无法启动调查，请稍后重试。')
                     self._save(run)
@@ -198,23 +226,30 @@ class Investigator:
 
     def stop(self, case, body):
         snap = snapshot_for(case, body.get('snapshot_id'))
-        with self.lock:
-            if not self.active_id or body.get('run_id') != self.active_id or not any(
-                    run['id'] == self.active_id for run in snap.get('agent_runs', [])):
+        run_id = body.get('run_id')
+        if not run_id or not any(r['id'] == run_id for r in snap.get('agent_runs', [])):
+            raise AppError('此调查已不在运行，请刷新查看结果。', 409)
+        with self.lock, self.storage.connect() as db:
+            if not db.execute('UPDATE investigation_lease SET cancelled=1 WHERE run_id=? AND expires>?',
+                              (run_id, int(time.time()))).rowcount:
                 raise AppError('此调查已不在运行，请刷新查看结果。', 409)
-            self.cancel.set()
+            if self.active_id == run_id:
+                self.cancel.set()
         return {'status': 'stopping'}
 
     def read(self, case_id):
         """Annotate persisted work after service restarts without replaying any query."""
         with self.lock:
             case = self.storage.get(case_id)
+            with self.storage.connect() as db:
+                lease = db.execute('SELECT run_id, cancelled FROM investigation_lease WHERE expires>?',
+                                   (int(time.time()),)).fetchone()
             for snap in case['snapshots']:
                 for run in snap.get('agent_runs', []):
                     if run['status'] in ACTIVE:
-                        if run['id'] != self.active_id:
+                        if not lease or run['id'] != lease[0]:
                             run.update(status='interrupted', reason='服务已中断，未自动重试。请核对最后一条查询。')
-                        elif self.cancel.is_set():
+                        elif lease[1]:
                             run['status'] = 'stopping'
         return case
 
@@ -228,11 +263,15 @@ class Investigator:
             raise AppError('自主调查记录不存在。', 409)
         self.storage.mutate(run['root']['case_id'], update)
 
-    def _execute(self, plan):
+    def _execute(self, plan, authorize):
         run = plan.run
         try:
             while run['status'] == 'running':
-                if self.cancel.is_set():
+                if self.cancel.is_set() or not self._continue(run['id']):
+                    self.cancel.set()
+                    break
+                if authorize is not None and not authorize():
+                    plan.finish('stopped', 'MCP 授权已变化，停止后续查询。')
                     break
                 task = plan.take()
                 self._save(run)
@@ -260,3 +299,4 @@ class Investigator:
             finally:
                 with self.lock:
                     self.active_id = None
+                    self._release(run['id'])

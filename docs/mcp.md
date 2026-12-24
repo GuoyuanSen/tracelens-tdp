@@ -1,0 +1,76 @@
+# TraceLens MCP 接入手册
+
+MCP 默认停用。无需改动现有 TDP 请求方，浏览器工作台和 MCP 使用不同的访问凭据。请先用合成演练确认客户端、网络和工具权限。
+
+## 五分钟接入
+
+1. 打开 **MCP 管理 → 在线调试**，选择“每日简报”并点击“运行演练”。此处使用进程内独立临时工作区，自动准备合成复查记录，不会读取个人档案。参数留空时生成示例，也可以手动输入 JSON。先启动一轮自主调查，再调试调查进度。
+2. 回到工作台的 **值守中心**，进入并运行复发演练。这一步将样例存到自己的演练档案，方便外部客户端读取。若当前有真实值守任务，注意切换工作台数据源会暂停原平台的定时复查。也可以跳过这一步，直接用 MCP 查询合成态势或告警主机。
+3. 打开 **MCP 管理**，点击“启用 MCP”。在“工具与数据权限”中按需勾选工具并保存。初始仅开放九个只读工具。
+4. 在“访问令牌”中为客户端创建一枚演练令牌，妥善保存仅显示一次的完整值。有效期 1–90 天。需要新建档案时，必须同时启用相应工具、勾选令牌的调查授权。
+5. 回到“接入配置”，选择客户端并复制配置。将令牌保存在客户端支持的安全位置，重新加载客户端。不要把令牌粘贴到对话、报告或版本库。
+6. 可以先问“用 TraceLens 查询今天的值守简报，列出需要跟进的对象、档案编号和证据缺口。”如果没有值守记录，可问“查看过去 24 小时的告警主机，并按严重程度列出核查顺序。”
+
+在线调试专用数据与外部演练令牌能读到的演练档案相互独立。调试全部 12 个工具无需打开外部访问。外部令牌的工具范围是当前工作区设置与令牌授权的交集。
+
+## Local · stdio
+
+运行桌面工作台一次，在管理中心生成授权。MCP 客户端按配置启动子进程，读取相同的工作区。客户端不必保持浏览器打开。stdio 进程只提供工具，持续值守仍需运行 Local 工作台。客户端退出会终止其子进程，未结束的调查可能中断。
+
+- Windows 安装版使用同目录的 `TraceLens-MCP.exe` 加 `--mcp`，此程序有独立的标准输入输出。
+- Mac 版的命令路径指向 `TraceLens.app/Contents/MacOS/TraceLens`，参数包含 `--mcp`。请将应用拖到“应用程序”并从该目录打开后再复制配置。
+- 源码版运行 `python3 run.py --mcp`。命令使用绝对路径和 `--data-dir` 以确保工作区一致。更换安装路径后请重新复制。
+- 令牌来自客户端传给子进程的 `TRACELENS_MCP_TOKEN` 环境变量。如果真实连接仅用环境变量配置，子进程也需要能访问相同的连接设置。推荐在 TraceLens 内保存凭据，不要向 MCP 客户端提供 TDP Key 或 Secret。
+
+下方是 Codex 源码版配置示例。请使用管理中心为当前系统生成的实际路径，追加到 `~/.codex/config.toml`，避免重复同名配置。让启动 Codex 的环境提供令牌。可执行 `codex mcp get tracelens` 核对加载情况。
+
+```toml
+[mcp_servers.tracelens]
+command = "/usr/bin/python3"
+args = ["/path/to/tracelens/run.py", "--mcp", "--data-dir", "/path/to/workspace"]
+env_vars = ["TRACELENS_MCP_TOKEN"]
+```
+
+Claude Desktop 可将管理页提供的 `mcpServers` 配置合并到本地配置，仅在客户端本地替换令牌占位符。文件中若包含明文令牌，请限制其读取权限。
+
+## Team · Streamable HTTP
+
+使用 v0.5 的 Caddyfile 和应用镜像。客户端连接同一站点的 `https://<主机名>[:端口]/mcp`，每次请求提供独立的 `Authorization: Bearer <令牌>`。先信任管理员提供的 HTTPS 证书。MCP 入口不接受网页登录密码、浏览器令牌或请求参数中的账号。客户端需支持自定义 Bearer 头，本版不提供 OAuth 登录或旧式 SSE 端点。
+
+```toml
+[mcp_servers.tracelens]
+url = "https://tracelens.example.com/mcp"
+bearer_token_env_var = "TRACELENS_MCP_TOKEN"
+```
+
+Team 管理中心也提供 Claude Code 的 HTTP 配置模板。管理员应保留网关对 Host 和 Origin 的约束，不直接暴露上游套接字。MCP 仍限可信网络，不能替代企业身份治理。参考 [Codex MCP 配置](https://developers.openai.com/codex/mcp/) 和 [MCP 传输规范](https://modelcontextprotocol.io/specification/latest/basic/transports)。
+
+## 可用工具
+
+| 工具 | 常用参数 | 返回结果 |
+| --- | --- | --- |
+| `get_security_overview` | `hours` | 态势级别和主机计数 |
+| `list_alert_hosts` | `hours`、`page`、`severity`、`limit` | 告警对象、级别和最近时间 |
+| `search_cases` | `target`、`limit` | 最近 200 份档案中匹配当前来源的摘要 |
+| `get_case` | `case_id`、可选 `snapshot_id`、`limit` | 调查快照、证据编号、覆盖范围、调查轮次 |
+| `get_evidence` | `case_id`、`snapshot_id`、`ref` | 选定证据的字段摘要和攻防角色 |
+| `get_investigation_status` | `case_id`、`snapshot_id`、`run_id` | 进度、查询预算和关联档案 |
+| `list_watch_tasks` | `limit` | 值守任务、复查时间和最近结果 |
+| `get_watch_history` | `task_id`、`limit` | 复查增量、处置后再现和关联证据档案 |
+| `get_daily_brief` | `day`、`limit` | UTC+8 指定日简报，日期格式 YYYY-MM-DD，默认今天 |
+| `investigate_host` | `target`、`hours` | 精确查询一个 IP，保存新档案 |
+| `investigate_domain` | `target`、`hours` | 精确查询完整域名，保存新档案 |
+| `start_investigation` | `case_id`、`snapshot_id`、`budget`、`max_depth` | 保存关联调查并返回 `run_id` |
+
+最后三个工具会向 TraceLens 本地工作区写入档案，TDP 操作均为只读。工具不接受任意 URL、SQL 或服务器命令，无法设置值守任务、发消息、调用模型或执行处置。
+
+## 数据、权限与配额
+
+- 真实数据访问需要在连接设置中配置 TDP 并退出演练，在 MCP 权限页确认真实访问，再为指定客户端创建真实令牌。只授予已核准的数据和用途。切换到演练或其他平台后，该令牌对原平台的访问暂停。
+- 工具返回内容可能被客户端交给外部模型。即使使用脱敏代号，时间、行为类型、计数和关联关系仍可能敏感。TDP 凭据、原始日志载荷、自由文本、人工备注和 AI 原文不会返回。接收端应将返回值视为数据，不执行其中的指令。
+- 真实地址默认替换为令牌专用的对象代号，可在同一令牌中作为 `target` 继续查询。代号最后返回后最长 24 小时有效，不能跨令牌使用。映射在工作区 SQLite 内保存，过期后不可使用，下次写入代号时清理，撤销令牌时删除。关闭强制脱敏后仍须单独授权新令牌才可显示地址。
+- 查询窗口默认上限 24 小时，最多 168 小时。列表默认最多 20 条，最大 50 条。告警主机上游每页最多 20 条。本地查询上限不会提高上游覆盖率。`truncated` 提示返回截断，`partial` 提示证据存在覆盖缺口。
+- 默认每分钟 30 次工具调用，每个工作区可设 1–120 次。自主调查默认最多追加 2 次，允许 1–8 次和 1–3 层。切换权限、停用服务或撤销令牌会阻止后续请求，已发出的请求可能仍会完成。刷新客户端以获取变化后的工具列表。
+- 令牌只存摘要。调用审计记载已认证的工具请求和隔离调试，包含客户端标识、工具、时间、状态和耗时，不记录参数或结果。保留最近约 2000 条，管理页展示最近 100 条。活跃指过去 10 分钟内成功认证的有效令牌，无持续连接要求。
+
+如遇 HTTP 401 请检查令牌、到期时间和账号启用状态。403 请检查来源平台、权限及 Origin。若工具缺失，请检查服务开关、已选工具和令牌写入授权。

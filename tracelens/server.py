@@ -16,6 +16,7 @@ from .demo import DemoClient
 from .evidence import canonical_target, enrich, remediation_comparison
 from .investigation import analyze, compare, markdown_report
 from .storage import Storage
+from .mcp_gateway import Gateway
 from .watch import Watch, brief_text
 from .tdp import AppError, TDPClient, time_range
 
@@ -25,6 +26,8 @@ STATIC = Path(__file__).parent / 'static'
 FILES = {'/': ('index.html', 'text/html; charset=utf-8'),
          '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
          '/ui.js': ('ui.js', 'text/javascript; charset=utf-8'),
+         '/mcp.js': ('mcp.js', 'text/javascript; charset=utf-8'),
+         '/mcp.css': ('mcp.css', 'text/css; charset=utf-8'),
          '/watch.js': ('watch.js', 'text/javascript; charset=utf-8'),
          '/watch.css': ('watch.css', 'text/css; charset=utf-8'),
          '/agent.js': ('agent.js', 'text/javascript; charset=utf-8'),
@@ -39,12 +42,13 @@ RESPONSE_HEADERS = [
 
 
 class Application:
-    def __init__(self, storage, hooks=None):
+    def __init__(self, storage, hooks=None, account=None, origin=None):
         self.storage = storage
         self.token = secrets.token_urlsafe(32)
         self.demo_anchor = int(time.time())
         self.agent = Investigator(storage, self.pivot)
         self.watch = Watch(self, hooks)
+        self.mcp = Gateway(self, account, origin)
 
     def client(self):
         config = self.storage.config()
@@ -79,6 +83,8 @@ class Application:
                                           refs if refs is not None else relation['evidence'])
 
     def get(self, path):
+        if path == '/api/mcp':
+            return self.mcp.status()
         if path == '/api/bootstrap':
             return {'token': self.token, 'version': __version__, 'config': self.storage.public_config()}
         if path == '/api/watch':
@@ -107,6 +113,14 @@ class Application:
         raise AppError('资源不存在。', 404)
 
     def post(self, path, body):
+        if path == '/api/mcp/policy':
+            return self.mcp.configure(body)
+        if path == '/api/mcp/tokens':
+            return self.mcp.issue(body)
+        if path == '/api/mcp/revoke':
+            return self.mcp.revoke(body.get('id'))
+        if path == '/api/mcp/preview':
+            return self.mcp.preview(body)
         if path == '/api/watch':
             return self.watch.create(body)
         if path == '/api/watch/channel':
@@ -312,10 +326,14 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description='TraceLens for TDP — local investigation workbench')
+    parser.add_argument('--mcp', action='store_true', help='Run only the stdio MCP endpoint')
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--data-dir', default=os.environ.get('TRACELENS_DATA_DIR', str(Path.home() / '.local/share/tracelens-tdp')))
     args = parser.parse_args()
     os.umask(0o077)
+    if args.mcp:
+        from .mcp_protocol import stdio
+        return stdio(Application(Storage(args.data_dir)))
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     server.app = Application(Storage(args.data_dir))
     server.app.watch.start()
