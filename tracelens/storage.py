@@ -14,7 +14,8 @@ SECRETS = ('tdp_key', 'tdp_secret', 'ai_key')
 
 
 class Storage:
-    def __init__(self, directory):
+    def __init__(self, directory, managed=None):
+        self.managed = managed
         self.directory = Path(directory).expanduser().resolve()
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(self.directory, 0o700)
@@ -30,14 +31,25 @@ class Storage:
         db.execute('PRAGMA busy_timeout=10000')
         return db
 
+    def overrides(self):
+        if self.managed is not None:
+            return self.managed
+        return {k: os.environ['TRACELENS_' + k.upper()] for k in FIELDS if 'TRACELENS_' + k.upper() in os.environ}
+
+    def _read_config(self):
+        data = json.loads(self.config_path.read_text()) if self.config_path.exists() else {}
+        if self.managed is not None:
+            # Never reuse keys after an administrator changes the destination.
+            for key, secrets in [('tdp_url', ('tdp_key', 'tdp_secret')), ('ai_url', ('ai_key',))]:
+                if data.get(key) != self.managed[key]:
+                    for secret in secrets:
+                        data.pop(secret, None)
+            data.update(self.managed)
+        return data
+
     def config(self):
         with self.lock:
-            data = json.loads(self.config_path.read_text()) if self.config_path.exists() else {}
-            for key in FIELDS:
-                env = os.environ.get('TRACELENS_' + key.upper())
-                if env is not None:
-                    data[key] = env
-            return data
+            return {**self._read_config(), **self.overrides()}
 
     def public_config(self):
         config = self.config()
@@ -45,21 +57,22 @@ class Storage:
                 **{k + '_set': bool(config.get(k)) for k in SECRETS},
                 'ready': config.get('mode') == 'demo' or all(config.get(k) for k in ('tdp_url', 'tdp_key', 'tdp_secret')),
                 'ai_ready': config.get('mode') != 'demo' and all(config.get(k) for k in ('ai_url', 'ai_model')),
-                'locked': [k for k in FIELDS if 'TRACELENS_' + k.upper() in os.environ]}
+                'locked': list(self.overrides())}
 
     def save_config(self, changes):
         with self.lock:
             if set(changes) - set(FIELDS) - {'clear_ai_key'}:
                 raise AppError('包含不支持的配置项。')
             old = self.config()
-            data = json.loads(self.config_path.read_text()) if self.config_path.exists() else {}
+            data = self._read_config()
+            overrides = self.overrides()
             for key in FIELDS:
                 if key not in changes:
                     continue
                 value = changes[key]
                 if not isinstance(value, str) or len(value) > 4096:
                     raise AppError('配置项格式不合法。')
-                if 'TRACELENS_' + key.upper() in os.environ:
+                if key in overrides:
                     if value and value != old.get(key):
                         raise AppError('该配置由环境变量管理，请在启动环境中修改。')
                     continue
@@ -72,9 +85,12 @@ class Storage:
                     value = validate_url(value, origin_only=key == 'tdp_url')
                 data[key] = value
             merged = {**old, **data}
-            for key in FIELDS:
-                if 'TRACELENS_' + key.upper() in os.environ:
-                    merged[key] = old.get(key, '')
+            merged.update(overrides)
+            if self.managed is not None:
+                if not merged['tdp_url'] and (changes.get('tdp_key') or changes.get('tdp_secret')):
+                    raise AppError('管理员尚未启用 TDP 连接，请先使用演练。')
+                if not merged['ai_url'] and changes.get('ai_key'):
+                    raise AppError('管理员尚未启用模型服务。')
             if merged.get('tdp_url') != old.get('tdp_url') and old.get('tdp_key'):
                 if not changes.get('tdp_key') or not changes.get('tdp_secret'):
                     raise AppError('更换 TDP 地址时，请重新填写该平台的 Key 和 Secret。')
@@ -82,7 +98,7 @@ class Storage:
                 if not changes.get('ai_key') and not changes.get('clear_ai_key'):
                     raise AppError('更换模型服务地址时，请重新填写密钥或勾选清除旧密钥。')
             if changes.get('clear_ai_key'):
-                if 'TRACELENS_AI_KEY' in os.environ:
+                if 'ai_key' in overrides:
                     raise AppError('模型密钥由环境变量管理。')
                 data['ai_key'] = ''
             temp = self.config_path.with_suffix('.tmp')
@@ -100,15 +116,23 @@ class Storage:
         return enrich_case(json.loads(row[0]))
 
     def list(self):
+        entries = []
         with self.connect() as db:
-            rows = db.execute('SELECT document FROM cases ORDER BY updated_at DESC LIMIT 200').fetchall()
-        return [{k: item[k] for k in ('id', 'ip', 'title', 'status', 'created_at', 'updated_at', 'source')}
-                for item in (json.loads(row[0]) for row in rows)]
+            rows = db.execute('SELECT document FROM cases ORDER BY updated_at DESC, rowid DESC LIMIT 200')
+            for row in rows:
+                item = json.loads(row[0])
+                entry = {k: item[k] for k in ('id', 'ip', 'title', 'status', 'created_at', 'updated_at', 'source')}
+                runs = [s for s in item['snapshots'] if s.get('agent_runs')]
+                if runs:
+                    latest = max(runs, key=lambda s: s['agent_runs'][-1]['started_at'])
+                    entry['agent_snapshot'] = latest['id']
+                entries.append(entry)
+        return entries
 
     def create(self, ip, source, analysis):
         now = int(time.time())
         enrich(analysis, source, now)
-        case = {'id': uuid.uuid4().hex, 'ip': ip, 'title': ip + ' 主机调查', 'status': 'investigating',
+        case = {'id': uuid.uuid4().hex, 'ip': ip, 'title': ip + (' 域名调查' if analysis['target_kind'] == 'domain' else ' 主机调查'), 'status': 'investigating',
                 'source': source, 'created_at': now, 'updated_at': now, 'notes': [], 'links': [], 'remediations': [],
                 'snapshots': [{'id': uuid.uuid4().hex, 'created_at': now, 'kind': 'initial', 'analysis': analysis}]}
         with self.connect() as db:

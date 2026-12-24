@@ -1,0 +1,46 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:mode=1777,size=64m
+    environment:
+      TEAM_HOST: ${TEAM_HOST:-localhost}
+      TEAM_PORT: ${TEAM_PORT:-8443}
+      TEAM_TDP_URL: ${TEAM_TDP_URL:-}
+      TEAM_AI_URL: ${TEAM_AI_URL:-}
+    volumes:
+      - workspaces:/data
+      - socket:/run/tracelens
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/run/tracelens/http.sock')"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      TEAM_HOST: ${TEAM_HOST:-localhost}
+    ports:
+      - "${TEAM_BIND:-127.0.0.1}:${TEAM_PORT:-8443}:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - type: bind
+        source: ./deploy/users
+        target: /etc/caddy/users
+        read_only: true
+        bind:
+          create_host_path: false
+      - certificates:/data
+      - socket:/run/tracelens:ro
+volumes:
+  workspaces:
+  certificates:
+  socket:

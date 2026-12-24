@@ -1,0 +1,44 @@
+"""Build the two offline source distributions from an explicit, secret-free file list."""
+from pathlib import Path
+import re
+from zipfile import ZIP_DEFLATED, ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = re.search(r"__version__ = '([^']+)'", (ROOT / 'tracelens/__init__.py').read_text()).group(1)
+COMMON = [
+    'README.md', 'docs/agent-v0.3.png', 'docs/architecture.md', 'docs/demo-case.md', 'docs/deployment.md',
+    'tracelens/__init__.py', 'tracelens/agent.py', 'tracelens/ai.py', 'tracelens/demo.py',
+    'tracelens/evidence.py', 'tracelens/investigation.py', 'tracelens/server.py',
+    'tracelens/storage.py', 'tracelens/tdp.py', 'tracelens/static/agent.js',
+    'tracelens/static/app.js', 'tracelens/static/ui.js', 'tracelens/static/index.html',
+    'tracelens/static/favicon.svg', 'tracelens/static/style.css',
+]
+EDITIONS = {
+    'Local': ['run.py', 'start.command', 'start.bat', '.env.example', 'pyproject.toml'],
+    'Team': ['tracelens/team.py', 'Dockerfile', '.dockerignore', 'compose.yaml', 'deploy/Caddyfile',
+             'deploy/add-user.sh', 'deploy/team.env.example'],
+}
+
+
+def package(edition, paths):
+    name = f'TraceLens-{edition}-v{VERSION}'
+    output = ROOT / 'dist' / (name + '.zip')
+    output.parent.mkdir(exist_ok=True)
+    with ZipFile(output, 'w', compression=ZIP_DEFLATED) as archive:
+        for path in COMMON + paths:
+            source = ROOT / path
+            if source.is_symlink() or not source.is_file():
+                raise ValueError('Missing or unexpected distribution file: ' + path)
+            archive.write(source, name + '/' + path)
+        if edition == 'Team':
+            archive.writestr(name + '/START-HERE.md',
+                             '# TraceLens Team\n\n请按[私有部署指南](docs/deployment.md)创建账号并启动 Docker Compose。\n')
+    with ZipFile(output) as archive:
+        if archive.testzip() is not None:
+            raise ValueError('Invalid distribution archive')
+    print(output)
+
+
+if __name__ == '__main__':
+    for edition, extra in EDITIONS.items():
+        package(edition, extra)

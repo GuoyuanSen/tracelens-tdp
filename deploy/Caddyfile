@@ -1,0 +1,17 @@
+{
+    admin off
+    auto_https disable_redirects
+}
+
+https://{$TEAM_HOST:localhost} {
+    tls internal
+
+    basic_auth {
+        import /etc/caddy/users
+    }
+
+    reverse_proxy unix//run/tracelens/http.sock {
+        header_up -Authorization
+        header_up TraceLensUser {http.auth.user.id}
+    }
+}

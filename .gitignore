@@ -29,3 +29,7 @@ dist/
 .DS_Store
 .coverage
 htmlcov/
+
+# Private deployment accounts
+/deploy/users
+/deploy/*.crt

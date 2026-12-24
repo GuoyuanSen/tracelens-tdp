@@ -1,0 +1,10 @@
+*
+!tracelens/
+!tracelens/*.py
+!tracelens/static/
+!tracelens/static/*.js
+!tracelens/static/*.css
+!tracelens/static/*.html
+!tracelens/static/*.svg
+**/__pycache__/
+**/*.pyc

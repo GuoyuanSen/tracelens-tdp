@@ -168,6 +168,7 @@ def enrich_case(case):
         if a.get('analysis_version') != 2:
             enrich(a, case['source'], snap['created_at'], legacy=True)
             if snap.get('ai'):
+                snap['ai']['legacy'] = True
                 snap['ai'].setdefault('warnings', []).append('此分析使用旧版角色规则生成，需要重新核查。')
     return case
 

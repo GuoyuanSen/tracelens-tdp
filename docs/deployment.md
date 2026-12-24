@@ -1,0 +1,57 @@
+# TraceLens Team 私有部署
+
+适用于可信内网的小团队。每位成员在浏览器通过 HTTPS 登录。管理端固定 TDP 和可选模型服务地址，账号分别保存 API 凭据、演练模式、证据和查询进度。Local 版继续使用原启动脚本，原有本机档案不会自动上传。
+
+## 在部署主机上启动
+
+准备 Docker Engine 和 Compose v2 或更新版本。以下操作在包含 `compose.yaml` 的目录执行，首次构建需要获取 Python、Waitress 和 Caddy。先用默认的回环地址体验。
+
+```bash
+cp deploy/team.env.example .env
+bash deploy/add-user.sh alice
+docker compose up -d --build --wait
+docker compose cp gateway:/data/caddy/pki/authorities/local/root.crt ./deploy/root.crt
+```
+
+- 第一条命令仅用于首次初始化，已有配置时保留原文件。Windows 可在 Git Bash 或 WSL 中执行。
+- 账号以小写字母开头，最长 32 位，可含小写英文字母、数字、下划线和连字符。脚本提示两次输入口令，仅将 bcrypt 哈希写入 `deploy/users`。不要提交、分发或打包这个文件。
+- 默认使用 Caddy 内部 CA。由管理员核对并通过可信渠道分发公开的 `root.crt`，在访问端按组织策略信任该 CA，或由管理员替换为内网已信任的证书。保护好证书卷中的私钥。不要忽略证书警告。
+- 在部署主机打开 **https://localhost:8443**，使用新账号登录。初始地址为空，点击 **自主调查 → 进入演练** 即可使用合成案例。浏览器会缓存 HTTP Basic 凭据，共享设备建议使用独立的隐私窗口，用完后关闭所有隐私窗口。
+
+## 开放给内网成员
+
+在 `.env` 中将 `TEAM_HOST` 改成访问者实际使用的内网 DNS 主机名，不含协议和端口。`TEAM_BIND` 设为部署主机的指定内网地址。仅向授权网段开放 `TEAM_PORT`，默认 8443。访问域名、端口和 Origin 必须与配置一致。示例使用文档保留地址。
+
+```dotenv
+TEAM_HOST=tracelens.intra.example.com
+TEAM_BIND=192.0.2.10
+TEAM_PORT=8443
+TEAM_TDP_URL=https://tdp.intra.example.com
+TEAM_AI_URL=
+```
+
+`TEAM_TDP_URL` 为 TDP 的 HTTPS 根地址。`TEAM_AI_URL` 可留空，启用时填 HTTPS 模型基础地址。未设置的服务禁止连接。修改 `.env` 后运行 `docker compose up -d --build --wait`。成员首次连接时在“连接设置”填写自己的 Key 和 Secret。切换目标地址后必须重新填写对应密钥，服务不会将原地址的凭据自动带到新地址。
+
+如 TDP 或模型使用内部 CA，可以通过 `compose.override.yaml` 给 app 服务挂载包含所需信任链的 PEM 文件。这里的 CA 用于出站 API 请求，与浏览器访问网关使用的证书无关。
+
+```yaml
+services:
+  app:
+    volumes:
+      - ./deploy/upstream-ca.crt:/etc/tracelens/upstream-ca.crt:ro
+    environment:
+      TRACELENS_CA_FILE: /etc/tracelens/upstream-ca.crt
+```
+
+## 账号和升级
+
+- 增加账号时执行 `bash deploy/add-user.sh bob`，然后执行 `docker compose up -d --force-recreate gateway`。停用账号时从 `deploy/users` 移除该行并重建网关。已开始的只读任务可能继续运行到停止条件。
+- 账号名也是数据目录的标识。删除账号不会清除存档，不要把已有账号名分配给其他人。改密时为原账号替换哈希，重建网关。
+- 升级前等待调查结束，停服并备份 `workspaces`、`certificates` 两个命名卷、`.env` 和 `deploy/users`。在同一目录使用新版源码，保留上述文件和 Compose 项目名，再运行 `docker compose up -d --build --wait`。如解压到不同目录，需继续指定原来的 Compose 项目名。
+- `docker compose down` 停止并移除容器，保留命名卷。避免使用删除卷的参数。数据卷中含明文 API 配置和调查证据，应限制宿主机访问并对磁盘及备份加密。
+
+## 服务边界
+
+网关采用 [Caddy Basic Auth](https://caddyserver.com/docs/caddyfile/directives/basic_auth)，认证后用[反向代理](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)重写账号头并移除浏览器认证头。应用仅监听挂载在两容器间的 [Waitress Unix 套接字](https://docs.pylonsproject.org/projects/waitress/en/stable/arguments.html#unix-socket)。不要共享套接字卷、额外映射后端端口或直接把本地版暴露到网络。
+
+应用按账号隔离工作区，不同用户之间不共享档案。部署主机管理员能访问所有数据。只支持单实例，没有组织权限管理、SSO、集中审计、自动留存或公网服务所需的滥用防护。

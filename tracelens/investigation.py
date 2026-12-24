@@ -129,6 +129,7 @@ def markdown_report(case):
                      (e['ref'], e['time'], markdown_text(e['name'].replace('\n', ' ')), markdown_text(e['src_ip']), markdown_text(e['dest_ip']), markdown_text(e['result']), markdown_text(e['id'])))
         provenance = e.get('provenance', {})
         lines.append('  角色：%s；来源：%s；节点：%s；采集时间：%s；SHA-256：%s' % (e.get('role', {}).get('label', '未知'), markdown_text(provenance.get('source', '')), markdown_text(provenance.get('node', '')), provenance.get('collected_at'), provenance.get('sha256', '')))
+    lines += agent_report(case['snapshots'])
     lines += ['', '## 关联调查', '', markdown_text(json.dumps(case.get('links', []), ensure_ascii=False)), '', '## 处置记录（用户声明，工具未执行）', '', markdown_text(json.dumps(case.get('remediations', []), ensure_ascii=False))]
     if snap.get('remediation_comparison'):
         lines += ['', '## 处置后复查', '', markdown_text(json.dumps(snap['remediation_comparison'], ensure_ascii=False, indent=2))]
@@ -138,3 +139,38 @@ def markdown_report(case):
     if snap.get('ai'):
         lines += ['', '## AI 辅助分析（需人工复核）', '', markdown_text(snap['ai']['text'])]
     return '\n'.join(lines) + '\n'
+
+def agent_report(snapshots):
+    """Use qualified citations. E001 alone is ambiguous across linked snapshots."""
+    labels = {'finished': '已结束', 'running': '执行中', 'stopping': '停止中', 'stopped': '已停止',
+              'failed': '未完成', 'interrupted': '已中断'}
+    lines = []
+    for snap in snapshots:
+        for run in snap.get('agent_runs', []):
+            lines += ['', '## 自主调查 · ' + labels[run['status']], '',
+                      '起始快照：%s · 运行 ID：%s' % (snap['id'], run['id']),
+                      '原始窗口（Unix 秒）：%s — %s' % (snap['analysis']['time_from'], snap['analysis']['time_to']),
+                      '追加查询：%s / %s · 最大层数：%s · 待查：%s · 超出层数：%s' %
+                      (run['used'], run['budget'], run['max_depth'], run['remaining'], run['beyond_depth']),
+                      '规划依据：本地规则' + ('及起始快照已有的 AI 支持引用。' if run['use_ai'] else '。'),
+                      run['reason'] or '运行尚未结束，以下为中间结果。', '']
+            for index, step in enumerate([run['root']] + run['steps']):
+                lines += ['### %s. %s' % (index, markdown_text(step['target'])), '']
+                if index:
+                    lines += [step['why'] + ('（AI 引用优先）' if step['ai_priority'] else ''),
+                              '来源档案 %s · 快照 %s · 证据 %s' %
+                              (step['parent_id'], step['parent_snapshot'], ', '.join(step['refs']))]
+                if step.get('error'):
+                    lines += ['此步未完成，不能据此判断有无风险。', '']
+                    continue
+                lines += ['档案 %s · 快照 %s · %s 条记录 · %s 个归并事件%s' %
+                          (step['case_id'], step['snapshot_id'], step['events'], step['groups'],
+                           ' · 覆盖不完整或未知' if step['partial'] else ''),
+                          step['finding'], '判断依据：' + (', '.join(step['support']) or '见该快照记录'), '']
+            if run['current']:
+                lines.append('结果尚未确认：' + markdown_text(run['current']['target']))
+            if run['remaining']:
+                lines.append('待查线索（最多列出 4 项）：' +
+                             '、'.join(markdown_text(task['target']) for task in run['pending']))
+            lines += ['关联关系不能证明攻击链或主机失陷。请核对业务用途与终端证据，补查覆盖缺口。']
+    return lines

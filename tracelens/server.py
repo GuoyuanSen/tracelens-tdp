@@ -1,7 +1,6 @@
 """Local-only web workbench. No third-party packages or telemetry."""
 import argparse
 import hmac
-import ipaddress
 import json
 import os
 from pathlib import Path
@@ -11,6 +10,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 from . import __version__
+from .agent import Investigator, snapshot_for
 from .ai import evidence_packet, generate
 from .demo import DemoClient
 from .evidence import canonical_target, enrich, remediation_comparison
@@ -21,11 +21,26 @@ from .tdp import AppError, TDPClient, time_range
 STATIC = Path(__file__).parent / 'static'
 
 
+FILES = {'/': ('index.html', 'text/html; charset=utf-8'),
+         '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
+         '/ui.js': ('ui.js', 'text/javascript; charset=utf-8'),
+         '/agent.js': ('agent.js', 'text/javascript; charset=utf-8'),
+         '/style.css': ('style.css', 'text/css; charset=utf-8'),
+         '/favicon.svg': ('favicon.svg', 'image/svg+xml')}
+RESPONSE_HEADERS = [
+    ('Cache-Control', 'no-store'),
+    ('X-Content-Type-Options', 'nosniff'),
+    ('Referrer-Policy', 'no-referrer'),
+    ('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
+]
+
+
 class Application:
     def __init__(self, storage):
         self.storage = storage
         self.token = secrets.token_urlsafe(32)
         self.demo_anchor = int(time.time())
+        self.agent = Investigator(storage, self.pivot)
 
     def client(self):
         config = self.storage.config()
@@ -43,6 +58,22 @@ class Application:
             raise AppError('当前平台与该调查来源不同，请切回原平台。')
         return client
 
+    def pivot(self, case, snapshot_id, value, refs=None):
+        target, _ = canonical_target(value)
+        origin = snapshot_for(case, snapshot_id)
+        analysis = origin['analysis']
+        relation = next((item for item in analysis['related_targets'] if item['target'] == target), None)
+        if not relation or (refs is not None and (not refs or not set(refs) <= set(relation['evidence']))):
+            raise AppError('此目标不是该快照中的关联对象。')
+        client = self.case_client(case, analysis)
+        start, end = analysis['time_from'], analysis['time_to']
+        result = analyze(target, start, end, client.logs(target, start, end))
+        result['mode'] = client.mode
+        if client.mode == 'demo':
+            result['demo_anchor'] = client.anchor
+        return self.storage.create_linked(case['id'], snapshot_id, target, case['source'], result,
+                                          refs if refs is not None else relation['evidence'])
+
     def get(self, path):
         if path == '/api/bootstrap':
             return {'token': self.token, 'version': __version__, 'config': self.storage.public_config()}
@@ -50,7 +81,10 @@ class Application:
             return self.storage.list()
         if path.startswith('/api/cases/'):
             bits = path.strip('/').split('/')
-            case = self.storage.get(bits[2])
+            case = self.agent.read(bits[2])
+            if len(bits) == 5 and bits[3] == 'agent':
+                snap = snapshot_for(case, bits[4])
+                return {'runs': snap.get('agent_runs', [])}
             if len(bits) == 3:
                 return case
             if len(bits) == 4 and bits[3] == 'export':
@@ -77,6 +111,8 @@ class Application:
                 return client.security(start, end)
             if path == '/api/hosts':
                 return client.hosts(start, end, body.get('keyword', ''), body.get('page', 1), body.get('severity'))
+            if 'expected_source' in body and body['expected_source'] != ('demo:' if client.mode == 'demo' else client.base):
+                raise AppError('调查来源已变化，请刷新后确认。', 409)
             ip, kind = canonical_target(body.get('ip', ''))
             analysis = analyze(ip, start, end, client.logs(ip, start, end))
             analysis['mode'] = getattr(client, 'mode', 'live')
@@ -89,20 +125,13 @@ class Application:
         case_id, action = parts[2:]
         case = self.storage.get(case_id)
         if action == 'pivot':
-            target, kind = canonical_target(body.get('target', ''))
-            origin = next((snap for snap in case['snapshots'] if snap['id'] == body.get('snapshot_id')), None)
-            if origin is None:
-                raise AppError('来源快照不存在。', 409)
-            relation = next((item for item in origin['analysis']['related_targets'] if item['target'] == target), None)
-            if relation is None:
-                raise AppError('此目标不是该快照中的关联对象。')
-            client = self.case_client(case, origin['analysis'])
-            start, end = origin['analysis']['time_from'], origin['analysis']['time_to']
-            analysis = analyze(target, start, end, client.logs(target, start, end))
-            analysis['mode'] = getattr(client, 'mode', 'live')
-            if analysis['mode'] == 'demo':
-                analysis['demo_anchor'] = client.anchor
-            return self.storage.create_linked(case_id, origin['id'], target, case['source'], analysis, relation['evidence'])
+            return self.pivot(case, body.get('snapshot_id'), body.get('target', ''))
+        if action == 'agent':
+            snap = snapshot_for(case, body.get('snapshot_id'))
+            self.case_client(case, snap['analysis'])
+            return self.agent.start(case, body)
+        if action == 'agent-stop':
+            return self.agent.stop(case, body)
         if action == 'remediation':
             performed = body.get('performed_at')
             if type(performed) is not int or not 0 < performed <= int(time.time()):
@@ -190,10 +219,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(payload)))
-        self.send_header('Cache-Control', 'no-store')
-        self.send_header('X-Content-Type-Options', 'nosniff')
-        self.send_header('Referrer-Policy', 'no-referrer')
-        self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        for key, value in RESPONSE_HEADERS:
+            self.send_header(key, value)
         self.end_headers()
         self.wfile.write(payload)
 
@@ -222,13 +249,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.check_token()
                 self.send(200, self.server.app.get(path))
                 return
-            files = {'/': ('index.html', 'text/html; charset=utf-8'),
-                     '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
-                     '/style.css': ('style.css', 'text/css; charset=utf-8'),
-                     '/favicon.svg': ('favicon.svg', 'image/svg+xml')}
-            if path not in files:
+            if path not in FILES:
                 raise AppError('资源不存在。', 404)
-            name, mime = files[path]
+            name, mime = FILES[path]
             self.send(200, (STATIC / name).read_bytes(), mime)
         except AppError as exc:
             self.send(exc.status, {'error': str(exc)})

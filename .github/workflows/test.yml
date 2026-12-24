@@ -16,4 +16,5 @@ jobs:
       - name: Run offline tests
         run: python -m unittest discover -s tests -v
       - name: Check JavaScript syntax
-        run: node --input-type=module --check < tracelens/static/app.js
+        run: |
+          for file in tracelens/static/*.js; do node --input-type=module --check < "$file"; done
