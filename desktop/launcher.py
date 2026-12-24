@@ -46,6 +46,8 @@ def check_package(server, url):
             if '自主调查' in request(base + '/export')['markdown']:
                 task = request('/api/watch/demo', {})
                 history = request('/api/watch/history/' + task['id'])
+                if request('/api/memory/overview', {})['cases'] < 2:
+                    raise RuntimeError('Packaged memory index failed')
                 if not history or not history[0]['after_action']:
                     raise RuntimeError('Packaged watch exercise failed')
                 return

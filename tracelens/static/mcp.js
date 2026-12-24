@@ -1,6 +1,8 @@
 import {esc,stamp,badge,icon} from './ui.js';
 
 const labels={
+  search_similar_cases:'相似案例', get_entity_memory:'实体记忆', get_incident_history:'历史确认事件',
+  compare_cases:'案例对比', search_knowledge:'检索知识', get_knowledge:'知识依据',
   get_security_overview:'安全态势', list_alert_hosts:'告警主机', investigate_host:'主机调查',
   investigate_domain:'域名调查', start_investigation:'启动自主调查', get_investigation_status:'调查进度',
   get_evidence:'证据摘要', search_cases:'搜索档案', get_case:'档案详情', list_watch_tasks:'值守任务',
@@ -46,7 +48,7 @@ function connect(data,client) {
     <aside class="panel"><div class="panel-header"><h2>首次接入</h2>${icon('shield')}</div>
       <ol class="mcp-steps">
         <li>先在 <button data-action="mcp-tab" data-key="debug">在线调试</button> 中试跑合成案例，调试不会读取真实平台。</li>
-        <li>启用 MCP，在 <button data-action="mcp-tab" data-key="policy">权限设置</button> 选择工具和查询上限。初始仅开放 9 个只读工具。</li>
+        <li>启用 MCP，在 <button data-action="mcp-tab" data-key="policy">权限设置</button> 选择工具和查询上限。新工作区默认选择 15 个只读工具。</li>
         <li>创建客户端专用令牌，保存配置，在客户端刷新工具列表。</li>
       </ol>
       <div class="mcp-example">可以这样问<p>用 TraceLens 查看今天的值守简报，列出需要复核的对象和证据档案。</p></div>
@@ -155,7 +157,7 @@ export function createMcpUI({api,modal,toast}) {
       <button class="button ${p.enabled?'stop':'primary'}" data-action="mcp-toggle">${p.enabled?'停用 MCP':'启用 MCP'}</button></div></div>
       <section class="panel mcp-summary">
         <div><span>服务状态</span><strong class="${p.enabled?'mcp-on':''}">${p.enabled?'已启用':'已停用'}</strong><small>${data.connection.transport==='http'?'Streamable HTTP':'本机 stdio'}</small></div>
-        <div><span>已开放工具</span><strong>${p.tools.length} <small>/ 12</small></strong><small>${p.live?'允许单独授权真实数据':'仅限合成演练'}</small></div>
+        <div><span>已开放工具</span><strong>${p.tools.length} <small>/ ${data.definitions.length}</small></strong><small>${p.live?'允许单独授权真实数据':'仅限合成演练'}</small></div>
         <div><span>近期活跃令牌</span><strong>${active.length}</strong><small>过去 10 分钟</small></div>
         <div><span>工具调用</span><strong>${data.calls}</strong><small>近 24 小时 · 不含调试</small></div>
       </section>

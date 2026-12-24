@@ -1,3 +1,4 @@
+import {createMemoryUI,entityLink} from './memory.js';
 import {createMcpUI} from './mcp.js';
 import {createWatchUI, watchEvidence} from './watch.js';
 import {esc, stamp, localInput, inputField, badge, icon, welcome} from './ui.js';
@@ -5,11 +6,12 @@ import {agentPage, agentPanel, isActive} from './agent.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const state = {token:'', config:{}, page:1, keyword:'', severity:'', hours:24, case:null, tab:'overview', snapshot:0, routeVersion:0};
-const caseTabs=Object.fromEntries([['overview','调查判断'],['agent','自主调查'],['groups','归并事件'],['timeline','证据时间线'],['network','通信关系'],['related','关联调查'],['notes','人工记录'],['remediation','处置与复查'],['ai','AI 辅助分析']]);
+const caseTabs=Object.fromEntries([['overview','调查判断'],['memory','历史与研判'],['agent','自主调查'],['groups','归并事件'],['timeline','证据时间线'],['network','通信关系'],['related','关联调查'],['notes','人工记录'],['remediation','处置与复查'],['ai','AI 辅助分析']]);
 const statuses = {investigating:'调查中', monitoring:'持续观察', closed:'已归档'};
 const directions = {in:'外部攻击', out:'失陷破坏', lateral:'内网渗透'};
 const severities = ['信息','低危','中危','高危','严重'];
 let toastTimer,agentTimer;
+const memory=createMemoryUI({api,state,modal,closeModal,toast,setConfig,currentSnapshot,route});
 const mcp=createMcpUI({api,modal,toast});
 $('#dialog').addEventListener('close',()=>{if($('#issued-key')) $('#dialog-content').replaceChildren();});
 const watch = createWatchUI({state,api,modal,closeModal,toast,setConfig,currentSnapshot});
@@ -68,6 +70,7 @@ async function route() {
   if(selected && nav.scrollWidth>nav.clientWidth) nav.scrollLeft=selected.offsetLeft-nav.offsetLeft-(nav.clientWidth-selected.clientWidth)/2;
   $('#main').innerHTML=busy('正在加载…');
   try {
+    if(page==='memory') return await memory.show(id,tab);
     if(page==='mcp') return await mcp.show();
     if(page==='watch') return await watch.show();
     if(page==='agent') {
@@ -127,7 +130,7 @@ async function loadOverview(version=state.routeVersion) {
 }
 function renderHosts(data) {
   const items=data.items||[];
-  $('#host-list').innerHTML=items.length?`<div class="table-wrap"><table><thead><tr><th>告警主机 / 资产</th><th>严重级别</th><th>最近威胁</th><th>最近发现</th><th>处置状态</th><th></th></tr></thead><tbody>${items.map(row=>`<tr><td><span class="ip">${esc(row.machine||'未知')}</span><span class="cell-secondary">${esc(row.asset_name||row.machine_name||'未命名资产')}</span></td><td>${severityBadge(row.max_severity??row.threat?.severity)}</td><td class="row-title">${esc(row.threat_name||row.threat?.name||'—')}<span class="cell-secondary">${esc(directions[row.direction]||row.direction||'')}</span></td><td>${esc(stamp(row.last_occ_time||row.time))}</td><td>${badge(row.host_disposal_status===3?'已处理':'待复核',row.host_disposal_status===3?'green':'orange')}</td><td><div class="actions"><button class="button ghost" data-action="new" data-ip="${esc(row.machine||'')}">单次调查</button><button class="button small" data-action="agent-host" data-ip="${esc(row.machine||'')}">${icon('agent')} 自主调查</button></div></td></tr>`).join('')}</tbody></table></div>`:empty('当前范围没有告警主机','可调整时间或筛选条件；无结果不代表环境没有风险。');
+  $('#host-list').innerHTML=items.length?`<div class="table-wrap"><table><thead><tr><th>告警主机 / 资产</th><th>严重级别</th><th>最近威胁</th><th>最近发现</th><th>处置状态</th><th></th></tr></thead><tbody>${items.map(row=>`<tr><td>${row.machine?entityLink(row.machine):'未知'}<span class="cell-secondary">${esc(row.asset_name||row.machine_name||'未命名资产')}</span></td><td>${severityBadge(row.max_severity??row.threat?.severity)}</td><td class="row-title">${esc(row.threat_name||row.threat?.name||'—')}<span class="cell-secondary">${esc(directions[row.direction]||row.direction||'')}</span></td><td>${esc(stamp(row.last_occ_time||row.time))}</td><td>${badge(row.host_disposal_status===3?'已处理':'待复核',row.host_disposal_status===3?'green':'orange')}</td><td><div class="actions"><button class="button ghost" data-action="new" data-ip="${esc(row.machine||'')}">单次调查</button><button class="button small" data-action="agent-host" data-ip="${esc(row.machine||'')}">${icon('agent')} 自主调查</button></div></td></tr>`).join('')}</tbody></table></div>`:empty('当前范围没有告警主机','可调整时间或筛选条件；无结果不代表环境没有风险。');
   $('#host-list').innerHTML+=`<div class="pagination"><span>第 ${state.page} 页 · 当前返回 ${items.length} 条${data.page?.total_num!==undefined?' · 共 '+esc(data.page.total_num)+' 条':''}</span><div class="actions"><button class="button small" data-action="prev-page" ${state.page<=1?'disabled':''}>上一页</button><button class="button small" data-action="next-page" ${items.length<20?'disabled':''}>下一页</button></div></div>`;
 }
 function renderCases(cases) {
@@ -197,6 +200,7 @@ function renderCase() {
   ${snap.remediation_comparison?remediationResult(snap.remediation_comparison):''}
   <div class="tabs" role="tablist">${Object.entries(caseTabs).map(([id,label])=>`<button class="tab ${state.tab===id?'active':''}" role="tab" aria-selected="${state.tab===id}" data-action="case-tab" data-tab="${id}">${label}</button>`).join('')}</div>
   ${state.tab==='overview'?`<div class="stats">${[['归并事件',a.summary.groups??a.summary.events,`${a.summary.events} 条原始证据`],['目标受害且成功',a.target_kind==='domain'?'不适用':a.summary.success,a.target_kind==='domain'?'域名不是主机身份':'要求明确受害角色字段'],['远控类连接记录',a.target_kind==='domain'?'不适用':a.summary.remote,a.target_kind==='domain'?'请选择关联 IP 继续调查':'原始记录数，重复记录见归并事件'],['目标发起内网通信',a.target_kind==='domain'?'不适用':a.summary.lateral,a.target_kind==='domain'?'域名不具有通信源角色':'通信源角色，不等于攻击成功']].map(([label,v,foot])=>`<div class="stat"><div class="stat-label">${label}</div><div class="stat-value">${v}</div><div class="stat-foot">${foot}</div></div>`).join('')}</div>`:''}
+  ${['overview','ai'].includes(state.tab)?'<div id="mem-banner"></div>':''}
   <div id="case-content"></div>`;
   renderCaseContent();
   const tabs=$('.tabs'), selected=$('.tab.active');
@@ -206,7 +210,11 @@ function renderCase() {
 function renderCaseContent() {
   const c=state.case,snap=currentSnapshot(),a=snap.analysis;
   clearTimeout(agentTimer);
-  if(state.tab==='agent') {
+  if($('#mem-banner')) memory.loadCase($('#mem-banner'));
+  if(state.tab==='memory'){
+    $('#case-content').innerHTML='<div id="mem-case">正在检索历史证据…</div>';
+    memory.loadCase($('#mem-case'));
+  } else if(state.tab==='agent') {
     $('#case-content').innerHTML=agentPanel(c.source,snap,state.agentRun);
     if(isActive(snap.agent_runs?.at(-1))) scheduleProgress(c,snap);
   } else if(state.tab==='overview') {
@@ -226,7 +234,7 @@ function renderCaseContent() {
     $('#case-content').innerHTML=`<section class="panel narrow"><div class="panel-header"><h2>人工调查记录</h2>${badge('所有快照共享','outline')}</div><div class="panel-body"><form id="note-form"><label for="note" class="block">记录判断、核查结果或处置时间</label><p class="subtitle">明确哪些操作已执行，哪些仍待验证。</p><textarea id="note" name="text" required maxlength="5000" placeholder="例如：已联系资产责任人，确认该外连不属于正常业务。下一步核查终端进程。"></textarea><div class="form-footer"><button class="button primary" type="submit">保存记录</button></div></form><div>${c.notes.length?c.notes.slice().reverse().map(n=>`<div class="note"><small>${stamp(n.created_at)} · 人工记录</small><p>${esc(n.text)}</p></div>`).join(''):empty('还没有人工记录','可记录已确认的事实、待查问题和处置时间。')}</div></div></section>`;
   } else {
     const ai=snap.ai, latest=state.snapshot===c.snapshots.length-1&&!c.source.startsWith('demo:');
-    $('#case-content').innerHTML=`<section class="panel"><div class="panel-header"><h2>AI 辅助分析</h2>${badge('需人工复核','orange')}</div><div class="panel-body"><div class="callout"><p>AI 只接收所选快照前 100 条证据的字段摘要，不接收原始日志载荷或 TDP 凭据。分析不会自动执行处置操作。</p></div>${ai?`<p class="subtitle">模型：${esc(ai.model)} · ${stamp(ai.created_at)} · 发送 ${ai.sent_evidence} 条证据</p>${ai.warnings.map(w=>`<div class="callout warning">${esc(w)}</div>`).join('')}${ai.claims?ai.claims.map(renderClaim).join(''):`<div class="report-text">${esc(ai.text)}</div>`}<div class="divider"></div>`:empty('尚未生成模型分析',state.config.ai_ready?'可以先预览即将发送的字段，再决定是否分析。':'在连接设置中配置模型后即可使用。真实查询和规则判断不依赖模型。')}${latest?`<button class="button primary" data-action="ai-preview" ${state.config.ai_ready?'':'disabled'}>预览数据并分析</button>`:'<p class="muted">历史快照及合成演练不执行模型调用；真实调查的最新快照可生成分析。</p>'} <a class="button" href="#settings">模型设置</a></div></section>`;
+    $('#case-content').innerHTML=`<section class="panel"><div class="panel-header"><h2>AI 辅助分析</h2>${badge('需人工复核','orange')}</div><div class="panel-body"><div class="callout"><p>AI 只接收所选快照前 100 条证据的字段摘要，不接收原始日志载荷或 TDP 凭据。分析不会自动执行处置操作。</p></div>${ai?`<p class="subtitle">模型：${esc(ai.model)} · ${stamp(ai.created_at)} · 发送 ${ai.sent_evidence} 条证据</p>${ai.warnings.map(w=>`<div class="callout warning">${esc(w)}</div>`).join('')}${ai.claims?ai.claims.map(renderClaim).join(''):`<div class="report-text">${esc(ai.text)}</div>`}<div class="divider"></div>`:empty('尚未生成模型分析',state.config.ai_ready?'可以先预览即将发送的字段，再决定是否分析。':'在连接设置中配置模型后即可使用。真实查询和规则判断不依赖模型。')}${latest?`<label class="check mem-consent"><input id="include-memory" type="checkbox">同时预览匹配的历史结论和已审核经验（包含正文及适用范围）</label><button class="button primary" data-action="ai-preview" ${state.config.ai_ready?'':'disabled'}>预览数据并分析</button>`:'<p class="muted">历史快照及合成演练不执行模型调用；真实调查的最新快照可生成分析。</p>'} <a class="button" href="#settings">模型设置</a></div></section>`;
   }
 }
 function assetCards(a) {
@@ -263,7 +271,7 @@ function peerModal(ip) {
 function renderTimeline() {
   const term=($('#evidence-search')?.value||'').toLowerCase(),direction=$('#evidence-direction')?.value||'';
   const events=currentSnapshot().analysis.evidence.filter(e=>(!direction||e.direction===direction)&&(!term||[e.name,e.src_ip,e.dest_ip,e.indicator,e.ref].join(' ').toLowerCase().includes(term)));
-  $('#timeline-items').innerHTML=events.length?`<div class="timeline">${events.map(e=>`<article class="timeline-item"><div class="time">${new Date(e.time*1000).toLocaleTimeString('zh-CN',{hour12:false})}<small>${new Date(e.time*1000).toLocaleDateString('zh-CN')}</small></div><div class="track-dot"></div><div class="timeline-content"><h3>${esc(e.name)}</h3><p><span class="ip">${esc(e.src_ip||'未知')}</span> → <span class="ip">${esc(e.dest_ip||'未知')}</span></p>${e.indicator?`<p class="wrap-anywhere">线索：${esc(e.indicator)}</p>`:''}<div class="timeline-tags">${severityBadge(e.severity)}${badge(e.role?.label||'角色未知','outline')}${badge(directions[e.direction]||'方向未知')}${badge(e.result==='success'?'TDP 标记成功':e.result==='failed'?'TDP 标记失败':'结果待确认',e.result==='success'?'red':'outline')}<button class="ref" data-action="evidence" data-ref="${e.ref}">${e.ref} · 查看原始证据 ↗</button></div></div></article>`).join('')}</div>`:empty('没有匹配的证据','可调整筛选条件或调查时间范围。');
+  $('#timeline-items').innerHTML=events.length?`<div class="timeline">${events.map(e=>`<article class="timeline-item"><div class="time">${new Date(e.time*1000).toLocaleTimeString('zh-CN',{hour12:false})}<small>${new Date(e.time*1000).toLocaleDateString('zh-CN')}</small></div><div class="track-dot"></div><div class="timeline-content"><h3>${esc(e.name)}</h3><p>${e.src_ip?entityLink(e.src_ip):'未知'} → ${e.dest_ip?entityLink(e.dest_ip):'未知'}</p>${e.indicator?`<p class="wrap-anywhere">线索：${e.indicator.length<=512?entityLink(e.indicator):esc(e.indicator)}</p>`:''}<div class="timeline-tags">${severityBadge(e.severity)}${badge(e.role?.label||'角色未知','outline')}${badge(directions[e.direction]||'方向未知')}${badge(e.result==='success'?'TDP 标记成功':e.result==='failed'?'TDP 标记失败':'结果待确认',e.result==='success'?'red':'outline')}<button class="ref" data-action="evidence" data-ref="${e.ref}">${e.ref} · 查看原始证据 ↗</button></div></div></article>`).join('')}</div>`:empty('没有匹配的证据','可调整筛选条件或调查时间范围。');
 }
 function evidenceModal(ref, snap=currentSnapshot(), origin=state.case) {const e=snap.analysis.evidence.find(e=>e.ref===ref);if(!e)return;modal(origin.ip+' · '+ref+' · 原始证据',`<div class="detail-grid"><div><label>事件</label>${esc(e.name)}</div><div><label>时间</label>${stamp(e.time)}</div><div><label>目标角色</label>${esc(e.role?.label||'未知')}</div><div><label>采集时间</label>${stamp(e.provenance?.collected_at)}<small class="block">${esc(e.provenance?.time_basis||'')}</small></div><div><label>来源节点</label>${esc(e.provenance?.node||'未返回')}</div><div><label>平台来源</label><span class="wrap-anywhere">${esc(e.provenance?.source||origin.source)}</span></div><div class="field full"><label>规范化原始记录 SHA-256</label><span class="wrap-anywhere">${esc(e.provenance?.sha256||'未计算')}</span><small>用于内容一致性核对，不是数字签名或完整取证保全链。</small></div><div><label>原始 ID</label><span class="wrap-anywhere">${esc(e.id)}</span>${e.provenance?.original_id_returned===false?'<small class="block">原记录无 ID，此处使用内容指纹。</small>':''}</div><div><label>记录来源</label>${origin.source.startsWith('demo:')?'合成案例演练':'TDP 日志调查 API'}</div></div><pre class="code">${esc(JSON.stringify(e.raw,null,2))}</pre><p class="subtitle">原始证据是外部数据，可能包含攻击者控制的内容。此处仅作为文本展示。</p>`);$('#dialog').classList.add('evidence-drawer');}
 async function updateCase(data) {
@@ -272,10 +280,11 @@ async function updateCase(data) {
   syncCaseLocation();
   renderCase();
 }
-async function previewAI() {const data=await api(`/api/cases/${state.case.id}/ai-preview`);state.aiPreview=data;modal('确认分析数据的去向',`<div class="callout warning"><p>以下摘要将发送到 <strong class="wrap-anywhere">${esc(data.endpoint)}</strong>。包含调查对象、时间、源/目的 IP、威胁名称与 IOC；云端服务会接收到这些数据。</p></div><pre class="code">${esc(JSON.stringify(data.packet,null,2))}</pre><label class="check"><input id="ai-consent" type="checkbox">我确认可将上述证据摘要发送到该模型服务进行分析。</label>`,`<button class="button" data-action="close">取消</button><button class="button primary" data-action="ai-generate">发送并分析</button>`);}
+async function previewAI() {const action=$('#include-memory')?.checked?'ai-memory-preview':'ai-preview';const data=await api(`/api/cases/${state.case.id}/${action}`);state.aiPreview=data;modal('确认分析数据的去向',`<div class="callout warning"><p>以下摘要将发送到 <strong class="wrap-anywhere">${esc(data.endpoint)}</strong>。包含调查对象、时间、源/目的 IP、威胁名称与 IOC。${data.packet.history?'本次还会发送历史结论、冲突提示和经验正文。':''}请核对数据范围。</p></div><pre class="code">${esc(JSON.stringify(data.packet,null,2))}</pre><label class="check"><input id="ai-consent" type="checkbox">我确认可将上述证据摘要发送到该模型服务进行分析。</label>`,`<button class="button" data-action="close">取消</button><button class="button primary" data-action="ai-generate">发送并分析</button>`);}
 document.addEventListener('click',event=>{
   const button=event.target.closest('[data-action]');if(!button)return;
   const name=button.dataset.action;
+  if(name.startsWith('mem-')) return action(button,()=>memory.click(button));
   if(name.startsWith('mcp-')) return action(button,()=>mcp.click(button));
   if(name.startsWith('watch-')) return action(button,()=>watch.click(button));
   if(name==='preset'){
@@ -343,13 +352,14 @@ document.addEventListener('click',event=>{
     if(name==='save-status'){await updateCase(await api(`/api/cases/${state.case.id}/status`,{status:$('#case-status').value}));toast('已更新调查状态');}
     if(name==='export'){const data=await api(`/api/cases/${state.case.id}/export`);const url=URL.createObjectURL(new Blob([data.markdown],{type:'text/markdown;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=`TraceLens-${state.case.ip.replaceAll(':','-')}.md`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('已导出最新快照报告，报告包含调查数据，请妥善保存');}
     if(name==='ai-preview')await previewAI();
-    if(name==='ai-generate'){if(!$('#ai-consent').checked)throw new Error('请先确认数据发送范围。');const data=await api(`/api/cases/${state.case.id}/ai`,{consent:true,endpoint:state.aiPreview.endpoint,snapshot_id:state.aiPreview.snapshot_id});closeModal();state.tab='ai';await updateCase(data);toast('分析完成，请核对证据引用');}
+    if(name==='ai-generate'){if(!$('#ai-consent').checked)throw new Error('请先确认数据发送范围。');const data=await api(`/api/cases/${state.case.id}/ai`,{consent:true,endpoint:state.aiPreview.endpoint,snapshot_id:state.aiPreview.snapshot_id,history:state.aiPreview.packet.history});closeModal();state.tab='ai';await updateCase(data);toast('分析完成，请核对证据引用');}
   });
 });
 document.addEventListener('submit',event=>{
   event.preventDefault();const form=event.target,button=form.querySelector('button[type="submit"]');
   const values=Object.fromEntries(new FormData(form));
   action(button,async()=>{
+    if(form.id.startsWith('mem-'))return memory.submit(form,values);
     if(form.id.startsWith('mcp-')) return mcp.submit(form,values);
     if(['watch-form','channel-form'].includes(form.id)) return watch.submit(form,values);
     if(form.id==='agent-form') return launchAgent(form,values);

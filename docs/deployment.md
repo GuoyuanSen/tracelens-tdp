@@ -73,3 +73,7 @@ TEAM_WATCH_HOOKS='{"alice":{"webhook":"https://receiver.example.com/tracelens"},
 网关采用 [Caddy Basic Auth](https://caddyserver.com/docs/caddyfile/directives/basic_auth)，认证后用[反向代理](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)重写账号头并移除浏览器认证头。应用仅监听挂载在两容器间的 [Waitress Unix 套接字](https://docs.pylonsproject.org/projects/waitress/en/stable/arguments.html#unix-socket)。不要共享套接字卷、额外映射后端端口或直接把本地版暴露到网络。
 
 应用按账号隔离工作区，不同用户之间不共享档案。部署主机管理员能访问所有数据。只支持单实例，没有组织权限管理、SSO、集中审计、自动留存或公网服务所需的滥用防护。
+
+## 升级到 v0.6
+
+保持原有项目名、工作区卷、网关用户清单、证书和数据路径。升级前停止正在写入的进程并备份数据卷。首次恢复工作区会为 v0.4 和 v0.5 的证据快照补建索引。索引和知识仍保存在各账号的 SQLite 文件中，服务管理员应限制卷和备份的访问权限。现有 MCP 工具清单不会自动增加记忆权限。

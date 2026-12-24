@@ -166,6 +166,8 @@ def agent_report(snapshots):
                     lines += [step['why'] + ('（AI 引用优先）' if step['ai_priority'] else ''),
                               '来源档案 %s · 快照 %s · 证据 %s' %
                               (step['parent_id'], step['parent_snapshot'], ', '.join(step['refs']))]
+                if step.get('memory_matches'):
+                    lines.append('历史确认事件引用快照：' + ', '.join(step['memory_matches']))
                 if step.get('error'):
                     lines += ['此步未完成，不能据此判断有无风险。', '']
                     continue

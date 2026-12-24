@@ -13,6 +13,7 @@ function scheduleLabel({kind,minutes,at}) {
 function resultLabel(run) {
   if(!run) return badge('等待首轮','outline');
   if(run.failed) return badge('查询失败','red');
+  if(run.history_hits?.length) return badge('历史事件线索','orange');
   if(run.after_action) return badge('处置后再现','orange');
   if(run.partial || run.missing_baseline) return badge('证据不足','orange');
   if(run.attention) return badge('需复核','orange');
@@ -170,6 +171,8 @@ function history(task, runs) {
       <p class="subtitle">${stamp(r.start)} — ${stamp(r.end)}</p>
       ${r.failed?`<p class="watch-warn">${esc(r.error)} 下次将重试此时间段。</p>`:`<div class="watch-metrics">${metrics(r)}</div>
         ${r.partial||r.missing_baseline?'<p class="watch-warn">当前或对照窗口存在覆盖缺口，需补查。</p>':''}
+        ${(r.history_hits||[]).map(h=>`<p class="watch-warn">可能再现 · <a href="#case/${h.case_id}/memory/${h.snapshot_id}">查看历史研判 ↗</a></p>`).join('')}
+        ${(r.history_warnings||[]).map(w=>`<p class="subtitle">${esc(w)}</p>`).join('')}
         ${r.case_id?`<a href="#case/${r.case_id}/overview/${r.snapshot_id}">增量证据 ↗</a>`:'<p>未返回记录，不能据此判断风险消除。</p>'}
         ${r.follow==='started'||r.follow==='empty'?`　<a href="#case/${r.case_id}/agent/${r.snapshot_id}">关联调查 ↗</a>`:''}
         ${r.follow==='skipped'?'<p>自动关联未启动，请从证据页手动重试。</p>':''}`}

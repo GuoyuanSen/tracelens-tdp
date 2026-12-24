@@ -17,6 +17,7 @@ from .evidence import canonical_target, enrich, remediation_comparison
 from .investigation import analyze, compare, markdown_report
 from .storage import Storage
 from .mcp_gateway import Gateway
+from .memory import Memory, memory_report
 from .watch import Watch, brief_text
 from .tdp import AppError, TDPClient, time_range
 
@@ -26,6 +27,10 @@ STATIC = Path(__file__).parent / 'static'
 FILES = {'/': ('index.html', 'text/html; charset=utf-8'),
          '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
          '/ui.js': ('ui.js', 'text/javascript; charset=utf-8'),
+         '/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
+         '/memory.css': ('memory.css', 'text/css; charset=utf-8'),
+         '/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
+         '/memory.css': ('memory.css', 'text/css; charset=utf-8'),
          '/mcp.js': ('mcp.js', 'text/javascript; charset=utf-8'),
          '/mcp.css': ('mcp.css', 'text/css; charset=utf-8'),
          '/watch.js': ('watch.js', 'text/javascript; charset=utf-8'),
@@ -46,7 +51,8 @@ class Application:
         self.storage = storage
         self.token = secrets.token_urlsafe(32)
         self.demo_anchor = int(time.time())
-        self.agent = Investigator(storage, self.pivot)
+        self.memory = Memory(storage, account)
+        self.agent = Investigator(storage, self.pivot, self.memory)
         self.watch = Watch(self, hooks)
         self.mcp = Gateway(self, account, origin)
 
@@ -105,14 +111,22 @@ class Application:
             if len(bits) == 3:
                 return case
             if len(bits) == 4 and bits[3] == 'export':
-                return {'markdown': markdown_report(case)}
-            if len(bits) == 4 and bits[3] == 'ai-preview':
+                snap = case['snapshots'][-1]
+                context = self.memory.recall(case['source'],snap['analysis'],snap['id'])
+                return {'markdown': markdown_report(case) + memory_report(context)}
+            if len(bits) == 4 and bits[3] in ('ai-preview','ai-memory-preview'):
+                current=case['snapshots'][-1]
+                packet=evidence_packet(current['analysis'])
+                if bits[3]=='ai-memory-preview':
+                    packet['history']=self.memory.ai_context(case['source'],current['analysis'],current['id'])
                 return {'endpoint': self.storage.config().get('ai_url', ''),
-                        'packet': evidence_packet(case['snapshots'][-1]['analysis']),
+                        'packet': packet,
                         'snapshot_id': case['snapshots'][-1]['id']}
         raise AppError('资源不存在。', 404)
 
     def post(self, path, body):
+        if path.startswith('/api/memory/'):
+            return self.memory.dispatch(self.watch.source(),path.split('/')[-1],body)
         if path == '/api/mcp/policy':
             return self.mcp.configure(body)
         if path == '/api/mcp/tokens':
@@ -237,7 +251,14 @@ class Application:
                 raise AppError('请确认将证据摘要发送到当前配置的模型服务。')
             if body.get('snapshot_id') != snapshot['id']:
                 raise AppError('证据已变化，请重新预览后再分析。', 409)
-            result = generate(config, snapshot['analysis'])
+            history=None
+            if 'history' in body:
+                history=self.memory.ai_context(case['source'],snapshot['analysis'],snapshot['id'])
+                if body['history'] != history:
+                    raise AppError('历史研判或知识已更新，请重新预览。',409)
+            result = generate(config, snapshot['analysis'], history)
+            if history is not None:
+                result['history_ids']=[k['id'] for k in history['knowledge']]
             result['created_at'] = int(time.time())
             def attach(item):
                 target = next((s for s in item['snapshots'] if s['id'] == snapshot['id']), None)

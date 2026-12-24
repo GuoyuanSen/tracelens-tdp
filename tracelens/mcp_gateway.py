@@ -192,6 +192,7 @@ class Gateway:
                 sample = Application(Storage(self._temp.name, managed={'tdp_url':'', 'ai_url':''}))
                 sample.post('/api/mode', {'mode':'demo'})
                 sample.watch.exercise()
+                self._example = sample.memory.example(DEMO_SOURCE)
                 self._preview = sample
             return self._preview
 
@@ -206,6 +207,14 @@ class Gateway:
         args = body.get('arguments')
         if args is None:
             args = {}
+            if name=='search_similar_cases':
+                args=self._example['right']
+            if name=='compare_cases':
+                args={k:self._example[k]['snapshot_id'] for k in ('left','right')}
+            if name=='get_knowledge':
+                args={'knowledge_id':self._example['knowledge_id']}
+            if name in ('get_entity_memory','get_incident_history'):
+                args={'target':'192.0.2.10'}
             if name in ('get_case','get_evidence','start_investigation','get_investigation_status'):
                 args.update(case_id=case['id'], snapshot_id=snap['id'])
             if name == 'get_evidence':

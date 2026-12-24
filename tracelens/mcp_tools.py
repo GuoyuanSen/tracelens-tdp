@@ -21,6 +21,14 @@ CASE = {'case_id': IDENT, 'snapshot_id': IDENT}
 TARGET = {'target': {'type': 'string', 'minLength': 1, 'maxLength': 253,
                      'description': '精确 IP、完整域名，或同一令牌先前返回的对象代号'}}
 TOOLS = {
+    'search_similar_cases': ('查找可解释的相似历史快照，分数仅用于排序', {**CASE, **LIMIT}, ['case_id','snapshot_id']),
+    'get_entity_memory': ('按 IP、域名或哈希查看历史活动和关联对象', {**TARGET, **LIMIT}, ['target']),
+    'get_incident_history': ('查询对象涉及的有效人工确认事件', {**TARGET, **LIMIT}, ['target']),
+    'search_knowledge': ('按分类、精确对象或已授权发布摘要查找已审核知识', {**TARGET, **LIMIT,
+        'query': {'type':'string','maxLength':100},
+        'category': {'type':'string','enum':['investigation','business','response','detection']}}, []),
+    'get_knowledge': ('按编号查看已生效知识的结构化依据与使用建议', {'knowledge_id':IDENT}, ['knowledge_id']),
+    'compare_cases': ('比较同一平台的两个证据快照', {'left':IDENT,'right':IDENT}, ['left','right']),
     'get_security_overview': ('查询指定时间内的安全态势与主机计数', WINDOW, []),
     'list_alert_hosts': ('按严重程度和页码查询告警主机', {**WINDOW, **LIMIT,
         'page': {'type': 'integer', 'minimum': 1, 'maximum': 10000},
@@ -71,7 +79,8 @@ def validate(name, args, policy):
             if type(value) is not int or not rule['minimum'] <= value <= rule['maximum']:
                 raise AppError('整数参数超出允许范围。')
         elif (not isinstance(value, str) or not 1 <= len(value) <= rule.get('maxLength', 64)
-              or ('pattern' in rule and not re.fullmatch(rule['pattern'], value))):
+              or ('pattern' in rule and not re.fullmatch(rule['pattern'], value))
+              or ('enum' in rule and value not in rule['enum'])):
             raise AppError('参数格式错误。')
 
 
@@ -165,9 +174,64 @@ class ToolCall:
         return {'mode': 'demo' if self.demo else 'live', 'masked': not self.demo and self.policy['mask'],
                 'observed_at': self.now, **result}
 
+    def _memory_case(self, item):
+        decision = item.get('decision')
+        result = pick(item,'case_id','snapshot_id','events','time','partial','score','identity','same_target','reasons')
+        result['target'] = self.label(item['target'])
+        if decision and decision['active']:
+            result.update(verdict=decision['verdict'],expires=decision['expires'])
+        return result
+
+    def _memory(self, name, args, source):
+        memory = self.app.memory
+        if name == 'search_similar_cases':
+            with memory.db() as db:
+                base = memory.get(db,source,args['snapshot_id'],args['case_id'])
+                items = memory.similar(db,source,base,self.limit+1)
+            return self.paged([self._memory_case(m) for m in items])
+        if name == 'compare_cases':
+            diff = memory.compare(source,args['left'],args['right'])
+            return {**pick(diff,'score','identity','same_target','reasons'),
+                    'left':self._memory_case(diff['left']),'right':self._memory_case(diff['right']),
+                    'counts':{kind:{k:len(v) for k,v in groups.items()} for kind,groups in diff['diff'].items()}}
+        target = args.get('target')
+        if target:
+            if re.fullmatch(r'[a-fA-F0-9]{32}|[a-fA-F0-9]{40}|[a-fA-F0-9]{64}',target):
+                target=target.lower()
+            else:
+                target=self.resolve(target)[0]
+        if name in ('get_entity_memory','get_incident_history'):
+            profile=memory.entity(source,target,name=='get_incident_history',self.limit)
+            return {**pick(profile,'cases','first','last','total','related_count','truncated'),
+                    'identity_count':len(profile['identities']),
+                    'timeline':[self._memory_case(t) for t in profile['timeline']],
+                    'related':[v for v in map(self.label,profile['related']) if v]}
+        def project(entry):
+            fields=pick(entry,'id','revision','category','case_id','snapshot_id','origin','verdict','expires')
+            fields['refs']=entry['refs'][:self.limit]
+            fields['target']=self.label(entry['target'])
+            if entry.get('shared_summary') and (self.demo or not self.policy['mask']):
+                fields['reviewed_summary']=entry['shared_summary']
+            fields['guidance']={'business':'核实变更审批、资产与授权窗口。','detection':'对照检测规则与当前行为。',
+                                'response':'检查处置时间与后续同类活动。','investigation':'结合终端记录核对引用证据。'}[entry['category']]
+            return fields
+        if name=='get_knowledge':
+            with memory.db() as db:
+                entry=memory._load(db,source,args['knowledge_id'])
+                if entry['state']!='approved':
+                    raise AppError('知识不可用。')
+                return project(entry)
+        entries=memory.entries(source,category=args.get('category',''),approved_only=True)
+        projected = [project(e) for e in entries if not target or target==e['target']]
+        query = args.get('query','').casefold()
+        return self.paged([e for e in projected if query in e.get('reviewed_summary','').casefold()])
+
     def _invoke(self, name, args):
         start = self.now - args.get('hours', min(self.policy['hours'], 24))*3600
         source = self.principal['source']
+        if name in ('search_similar_cases','get_entity_memory','get_incident_history',
+                    'compare_cases','search_knowledge','get_knowledge'):
+            return self._memory(name,args,source)
         if name == 'get_security_overview':
             result = self.client().security(start, self.now)
             return {'level': known(result.get('level'), ('INFO','LOW','MEDIUM','HIGH','CRITICAL')),

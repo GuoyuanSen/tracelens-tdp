@@ -145,7 +145,7 @@ class McpTests(unittest.TestCase):
                 self.assertEqual(result['result']['mode'],'demo')
             self.assertFalse(self.storage.list())
             self.assertFalse(self.app.watch.dashboard()['tasks'])
-            self.assertEqual(len(self.gateway.status()['audit']),12)
+            self.assertEqual(len(self.gateway.status()['audit']),len(TOOLS))
             self.assertFalse(self.gateway.status()['calls'])
             network.assert_not_called()
         end = time.monotonic()+5

@@ -297,7 +297,7 @@ class Watch:
                 child['title'] = task['target'] + ' 值守复查'
                 snap = child['snapshots'][0]
                 snap['watch'] = {'task_id': task_id, 'case_id': task['case_id'], 'snapshot_id': task['snapshot_id'],
-                                 'refs': run['refs'], 'previous': task['previous']}
+                                 'refs': run['refs'], 'previous': task['previous'], 'history_hits':run['history_hits']}
                 if comparison:
                     snap['remediation_comparison'] = comparison
                 db.execute('INSERT INTO cases VALUES (?,?,?)', (child['id'], dumps(child), child['updated_at']))
@@ -342,7 +342,10 @@ class Watch:
         run.update({key: len(values) for key, values in refs.items()})
         run.update(refs=refs, partial=partial, coverage=analysis['coverage'],
                    high=sum(e['severity'] >= 3 for e in analysis['evidence']))
-        run['attention'] = bool(run['high'] or run['changed'] or run['repeat'] or run['after_action']
+        memory = self.app.memory.recall(task['source'],analysis)
+        run['history_hits'] = [s for s in memory['signals'] if s['possible_repeat']]
+        run['history_warnings'] = memory['warnings']
+        run['attention'] = bool(run['history_hits'] or run['high'] or run['changed'] or run['repeat'] or run['after_action']
                                 or run['partial'] or run.get('missing_baseline') or analysis['summary']['remote']
                                 or analysis['summary']['success'])
         return analysis, comparison
