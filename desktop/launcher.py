@@ -1,0 +1,134 @@
+"""Desktop entry point for the Local edition. No external listener or background service."""
+import json
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+import time
+import tkinter as tk
+from tkinter import messagebox, ttk
+from urllib.request import build_opener, ProxyHandler, Request
+import webbrowser
+
+from tracelens import __version__
+from tracelens.server import Application, FILES, Handler, ThreadingHTTPServer
+from tracelens.storage import Storage
+
+
+def check_package(server, url):
+    """Exercise the installed application over loopback with an isolated synthetic case."""
+    opener = build_opener(ProxyHandler({}))
+    for route in FILES:
+        with opener.open(url + route, timeout=10) as response:
+            if not response.read():
+                raise RuntimeError('Empty UI resource: ' + route)
+
+    def request(path, data=None):
+        payload = None if data is None else json.dumps(data).encode()
+        headers = {'Content-Type': 'application/json', 'Origin': url, 'X-TraceLens-Token': server.app.token}
+        with opener.open(Request(url + path, data=payload, headers=headers), timeout=10) as response:
+            return json.load(response)
+
+    if request('/api/bootstrap')['version'] != __version__:
+        raise RuntimeError('Version mismatch')
+    if request('/api/mode', {'mode': 'demo'})['mode'] != 'demo':
+        raise RuntimeError('Demo mode unavailable')
+    now = int(time.time())
+    case = request('/api/investigate', {'ip': '192.0.2.10', 'time_from': now - 86400, 'time_to': now})
+    base = '/api/cases/' + case['id']
+    snap = case['snapshots'][0]['id']
+    request(base + '/agent', {'snapshot_id': snap, 'budget': 2, 'max_depth': 2})
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        result = request(base + '/agent/' + snap)['runs'][-1]
+        if result['status'] == 'finished' and result['used'] == 2:
+            if '自主调查' in request(base + '/export')['markdown']:
+                return
+        time.sleep(.1)
+    raise RuntimeError('Packaged demo did not complete')
+
+
+def controller(root, server, url):
+    root.title('TraceLens for TDP')
+    root.resizable(False, False)
+    root.configure(bg='#0c1727')
+    frame = tk.Frame(root, bg='#0c1727', padx=28, pady=24)
+    frame.pack(fill='both', expand=True)
+    tk.Label(frame, text='TraceLens    /    v' + __version__, fg='#54ead4', bg='#0c1727',
+             font=('TkDefaultFont', 17, 'bold')).pack(anchor='w')
+    tk.Label(frame, text='本地工作台正在运行', fg='#eaf3fc', bg='#0c1727').pack(anchor='w', pady=(15, 5))
+    address = tk.Entry(frame, justify='center', width=35, readonlybackground='#14263a', fg='#adf6e7',
+                       relief='flat', font=('TkFixedFont', 13))
+    address.insert(0, url)
+    address.configure(state='readonly')
+    address.pack(fill='x', ipady=7)
+    tk.Label(frame, text='使用期间请保留此窗口。退出后本地服务将停止。', fg='#abc2d6',
+             bg='#0c1727').pack(anchor='w', pady=(9, 19))
+
+    def close():
+        if server.app.agent.active_id and not messagebox.askyesno(
+                '结束调查？', '当前自主调查尚未结束。退出会中断后续查询，确定退出吗？', parent=root):
+            return
+        root.quit()
+
+    def open_browser():
+        if not webbrowser.open(url):
+            messagebox.showinfo('打开工作台', '请复制窗口中的地址到浏览器打开。', parent=root)
+
+    ttk.Button(frame, text='打开工作台', command=open_browser).pack(side='left')
+    ttk.Button(frame, text='退出', command=close).pack(side='right')
+    root.protocol('WM_DELETE_WINDOW', close)
+    if sys.platform == 'darwin':
+        root.createcommand('tk::mac::Quit', close)
+    return open_browser
+
+
+
+def launch(root, directory, testing):
+    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+        server.app = Application(Storage(directory))
+        url = 'http://127.0.0.1:%d' % server.server_port
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            open_browser = controller(root, server, url)
+            if testing:
+                root.update_idletasks()
+                check_package(server, url)
+            else:
+                root.after(200, open_browser)
+                root.mainloop()
+        finally:
+            server.shutdown()
+
+
+def main():
+    os.umask(0o077)
+    if getattr(sys, 'frozen', False):
+        import certifi
+        os.environ.setdefault('SSL_CERT_FILE', certifi.where())
+    testing = '--self-test' in sys.argv
+    root = tk.Tk()
+    try:
+        if testing:
+            root.withdraw()
+            for key in list(os.environ):
+                if key.startswith('TRACELENS_'):
+                    del os.environ[key]
+            with TemporaryDirectory() as directory:
+                launch(root, directory, True)
+        else:
+            directory = os.environ.get('TRACELENS_DATA_DIR') or Path.home() / '.local/share/tracelens-tdp'
+            launch(root, directory, False)
+    except Exception:
+        if testing:
+            raise
+        messagebox.showerror('TraceLens', '本地工作台启动失败。请检查用户目录权限和本机回环网络。', parent=root)
+        return 1
+    finally:
+        root.destroy()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

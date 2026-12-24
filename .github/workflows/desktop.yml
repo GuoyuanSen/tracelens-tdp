@@ -1,0 +1,93 @@
+name: Desktop installers
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            platform: Windows-x64
+          - os: macos-15
+            platform: macOS-arm64
+          - os: macos-15-intel
+            platform: macOS-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: python -m pip install --only-binary=:all: pyinstaller==6.22.3 pillow==13.0.0 certifi==2026.11.20
+      - name: Convert the application icon
+        shell: bash
+        run: |
+          mkdir -p build installers
+          npm install --prefix build --no-audit --no-fund --ignore-scripts --no-save @resvg/resvg-js@2.6.2
+          node - <<'JS'
+          const fs = require('fs');
+          const {Resvg} = require('./build/node_modules/@resvg/resvg-js');
+          const logo = new Resvg(fs.readFileSync('tracelens/static/favicon.svg'), {fitTo:{mode:'width',value:1024}});
+          fs.writeFileSync('build/icon.png', logo.render().asPng());
+          JS
+      - name: Bundle Local with its interpreter and UI
+        run: python -m PyInstaller --noconfirm --clean desktop/TraceLens.spec
+      - name: Create and test a per-user Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = python -c "from tracelens import __version__; print(__version__)"
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & $compiler "/DReleaseVersion=$version" desktop\windows.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+          $installer = (Get-ChildItem installers\*.exe).FullName
+          $install = Start-Process $installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw 'Per-user installation failed' }
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\TraceLens'
+          $test = Start-Process "$app\TraceLens.exe" -ArgumentList '--self-test' -Wait -PassThru
+          if ($test.ExitCode -ne 0) { throw 'Installed application failed its offline test' }
+          $uninstall = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0 -or (Test-Path "$app\TraceLens.exe")) { throw 'Uninstall failed' }
+      - name: Create and test a drag-to-install macOS image
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python -c 'from tracelens import __version__; print(__version__)')
+          image="installers/TraceLens-${{ matrix.platform }}-v$version.dmg"
+          mkdir build/volume
+          ditto dist/TraceLens.app build/volume/TraceLens.app
+          ln -s /Applications build/volume/Applications
+          hdiutil create -volname TraceLens -fs HFS+ -srcfolder build/volume -format UDZO "$image"
+          hdiutil verify "$image"
+          mount="$RUNNER_TEMP/TraceLens-volume"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$image"
+          trap 'hdiutil detach "$mount"' EXIT
+          test -L "$mount/Applications"
+          ditto "$mount/TraceLens.app" "$RUNNER_TEMP/TraceLens.app"
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/TraceLens.app"
+          lipo -verify_arch "$(uname -m)" "$RUNNER_TEMP/TraceLens.app/Contents/MacOS/TraceLens"
+          "$RUNNER_TEMP/TraceLens.app/Contents/MacOS/TraceLens" --self-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TraceLens-${{ matrix.platform }}
+          path: installers/TraceLens-*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
