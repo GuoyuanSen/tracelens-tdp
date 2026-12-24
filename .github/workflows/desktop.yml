@@ -83,7 +83,7 @@ jobs:
           test -L "$mount/Applications"
           ditto "$mount/TraceLens.app" "$RUNNER_TEMP/TraceLens.app"
           codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/TraceLens.app"
-          lipo -verify_arch "$(uname -m)" "$RUNNER_TEMP/TraceLens.app/Contents/MacOS/TraceLens"
+          lipo "$RUNNER_TEMP/TraceLens.app/Contents/MacOS/TraceLens" -verify_arch "$(uname -m)"
           "$RUNNER_TEMP/TraceLens.app/Contents/MacOS/TraceLens" --self-test
       - uses: actions/upload-artifact@v4
         with:
