@@ -264,7 +264,7 @@ class Memory(Index):
                 if match['identity']=='conflict':
                     warnings.append('资产标识不同或不唯一，不能归为同一资产。')
                     continue
-                past = snapshot_for(self.storage.get(match['case_id']),match['snapshot_id'])['analysis']
+                past = snapshot_for(self.storage.read_case(db,match['case_id']),match['snapshot_id'])['analysis']
                 cited = [e for e in past['evidence'] if e['ref'] in d['refs']]
                 if not cited:
                     continue

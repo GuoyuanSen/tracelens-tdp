@@ -1,4 +1,5 @@
 import copy
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import tempfile
@@ -116,6 +117,28 @@ class MemoryTests(unittest.TestCase):
         duplicate=self.store.create(HOST,DEMO_SOURCE,copy.deepcopy(prior['analysis']))
         self.assertFalse(any(s['possible_repeat'] for s in self.mem.context(DEMO_SOURCE,key(duplicate))['signals']))
         self.assertIn('知识 '+ids['knowledge_id'],self.app.get('/api/cases/'+case['id']+'/export')['markdown'])
+
+    def test_recall_reads_cited_evidence_in_the_same_transaction(self):
+        ids=self.sample()
+        connect=self.store.connect
+        reading=False
+
+        @contextmanager
+        def one_reader():
+            nonlocal reading
+            # A second reader can block behind a pending MCP token commit while the first
+            # reader prevents that same commit from finishing in rollback-journal mode.
+            self.assertFalse(reading, 'Nested connection inside the memory read transaction')
+            reading=True
+            try:
+                with connect() as db:
+                    yield db
+            finally:
+                reading=False
+
+        with patch.object(self.store,'connect',one_reader):
+            result=self.mem.context(DEMO_SOURCE,ids['right'])
+            self.assertTrue(result['signals'][0]['possible_repeat'])
 
     def test_watch_detects_later_confirmed_behavior(self):
         self.app.demo_anchor=NOW

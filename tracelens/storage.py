@@ -113,7 +113,11 @@ class Storage:
 
     def get(self, case_id):
         with self.connect() as db:
-            row = db.execute('SELECT document FROM cases WHERE id=?', (case_id,)).fetchone()
+            return self.read_case(db, case_id)
+
+    @staticmethod
+    def read_case(db, case_id):
+        row = db.execute('SELECT document FROM cases WHERE id=?', (case_id,)).fetchone()
         if not row:
             raise AppError('调查记录不存在。', 404)
         return enrich_case(json.loads(row[0]))
