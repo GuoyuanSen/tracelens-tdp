@@ -19,7 +19,7 @@ jobs:
         include:
           - os: windows-2025
             platform: Windows-x64
-          - os: macos-15
+          - os: macos-26
             platform: macOS-arm64
           - os: macos-15-intel
             platform: macOS-x64
@@ -58,11 +58,24 @@ jobs:
           & $compiler "/DReleaseVersion=$version" desktop\windows.iss
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
           $installer = (Get-ChildItem installers\*.exe).FullName
+          Write-Host "Installing into the current user profile"
           $install = Start-Process $installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw 'Per-user installation failed' }
           $app = Join-Path $env:LOCALAPPDATA 'Programs\TraceLens'
-          $test = Start-Process "$app\TraceLens.exe" -ArgumentList '--self-test' -Wait -PassThru
+          Write-Host "Running the installed executable"
+          $test = Start-Process "$app\TraceLens.exe" -ArgumentList '--self-test' -PassThru
+          $finished = $test.WaitForExit(60000)
+          $report = Join-Path $env:RUNNER_TEMP 'TraceLens-check.txt'
+          if (Test-Path $report) { Get-Content $report }
+          if (-not $finished) {
+            $test.Refresh()
+            Write-Host $test.MainWindowTitle
+            $test.Kill()
+            throw 'Installed application self-test timed out'
+          }
+          if (-not (Test-Path $report)) { throw 'Launcher did not run' }
           if ($test.ExitCode -ne 0) { throw 'Installed application failed its offline test' }
+          Write-Host "Checking uninstaller"
           $uninstall = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0 -or (Test-Path "$app\TraceLens.exe")) { throw 'Uninstall failed' }
       - name: Create and test a drag-to-install macOS image
@@ -84,7 +97,10 @@ jobs:
           ditto "$mount/TraceLens.app" "$RUNNER_TEMP/TraceLens.app"
           codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/TraceLens.app"
           lipo "$RUNNER_TEMP/TraceLens.app/Contents/MacOS/TraceLens" -verify_arch "$(uname -m)"
-          "$RUNNER_TEMP/TraceLens.app/Contents/MacOS/TraceLens" --self-test
+          "$RUNNER_TEMP/TraceLens.app/Contents/MacOS/TraceLens" --self-test || {
+            cat "$RUNNER_TEMP/TraceLens-check.txt"
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: TraceLens-${{ matrix.platform }}

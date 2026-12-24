@@ -84,7 +84,6 @@ def controller(root, server, url):
     return open_browser
 
 
-
 def launch(root, directory, testing):
     with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
         server.app = Application(Storage(directory))
@@ -131,4 +130,16 @@ def main():
 
 
 if __name__ == '__main__':
+    if '--self-test' in sys.argv and os.getenv('GITHUB_ACTIONS') == 'true':
+        # Never let the windowed bootloader leave an error dialog waiting for a CI operator.
+        import traceback
+        report = Path(os.environ['RUNNER_TEMP']) / 'TraceLens-check.txt'
+        report.write_text('Launcher loaded', encoding='utf-8')
+        try:
+            status = main()
+        except Exception:
+            report.write_text(traceback.format_exc(), encoding='utf-8')
+            sys.exit(1)
+        report.write_text('Desktop smoke test finished', encoding='utf-8')
+        sys.exit(status)
     sys.exit(main())
