@@ -367,8 +367,9 @@ class Telemetry:
         self.app.intel.exercise()
         # Reopening the application must not replay the same scenario as new endpoint activity.
         with self.store.connect() as db:
+            # Exhaust the cursor before opening a write transaction on another connection.
             previous = db.execute("SELECT doc FROM observations WHERE scope=? AND source='onedns' AND at>=? "
-                                  "ORDER BY at LIMIT 1000",(DEMO_SOURCE,int(time.time())-82800))
+                                  "ORDER BY at LIMIT 1000",(DEMO_SOURCE,int(time.time())-82800)).fetchall()
             previous_rows = (json.loads(doc) for doc, in previous)
             anchor = next((r['time'] for r in previous_rows
                            if r.get('method')=='demo' and r['blocked'] is False),None)
