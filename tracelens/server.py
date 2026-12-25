@@ -14,6 +14,7 @@ from .collaboration import Collaboration, report as collaboration_report
 from .adviser import Adviser
 from .profiles import Profiles
 from .models import Models
+from .evaluation import Evaluation
 from .exchange import Exchange
 from .graph import Graph
 from .telemetry import Telemetry
@@ -50,6 +51,8 @@ FILES = {'/': ('index.html', 'text/html; charset=utf-8'),
          '/mcp.css': ('mcp.css', 'text/css; charset=utf-8'),
          '/watch.js': ('watch.js', 'text/javascript; charset=utf-8'),
          '/watch.css': ('watch.css', 'text/css; charset=utf-8'),
+         '/evaluation.js': ('evaluation.js', 'text/javascript; charset=utf-8'),
+         '/evaluation.css': ('evaluation.css', 'text/css; charset=utf-8'),
          '/management.js': ('management.js', 'text/javascript; charset=utf-8'),
          '/management.css': ('management.css', 'text/css; charset=utf-8'),
          '/collab.js': ('collab.js', 'text/javascript; charset=utf-8'),
@@ -84,6 +87,7 @@ class Application:
         self.profiles = Profiles(self)
         self.adviser = Adviser(self)
         self.collab = Collaboration(self)
+        self.evaluation = Evaluation(self)
 
     def client(self):
         config = self.storage.config()
@@ -122,6 +126,8 @@ class Application:
                                           refs if refs is not None else relation['evidence'])
 
     def get(self, path):
+        if path=='/api/evaluation':
+            return self.evaluation.dashboard(self.intel.scope())
         if path=='/api/management':
             return self.profiles.dashboard()
         if path=='/api/collab':
@@ -186,6 +192,8 @@ class Application:
         raise AppError('资源不存在。', 404)
 
     def post(self, path, body):
+        if path.startswith('/api/evaluation/'):
+            return self.evaluation.dispatch(path.split('/')[-1],body)
         if path.startswith('/api/management/'):
             return self.profiles.dispatch(path.split('/')[-1],body)
         if path.startswith('/api/collab/'):

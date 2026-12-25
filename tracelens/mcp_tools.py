@@ -69,6 +69,20 @@ MANAGEMENT_TOOLS={
     'get_model_usage':('查看 UTC+8 当日模型用量摘要',LIMIT,[]),
 }
 RUN = {'run_id':IDENT}
+EVAL_PERIOD = {'days':{'type':'integer','minimum':1,'maximum':365}}
+EVALUATION_TOOLS={
+    'get_investigation_score':('查看已完成协同调查的过程或标注得分及可评权重',RUN,['run_id']),
+    'get_evaluation_details':('查看各维度的检查数量、达标数与分值',{**RUN,**LIMIT},['run_id']),
+    'get_replay_timeline':('查看本地回放索引，不重跑调查',{**RUN,**LIMIT,
+        'after':{'type':'integer','minimum':0,'maximum':1000000}},['run_id']),
+    'get_replay_step':('查看步骤的角色状态、发现类型和证据代号',
+        {**RUN,**LIMIT,'seq':{'type':'integer','minimum':1,'maximum':1000000}},['run_id','seq']),
+    'list_evaluation_cases':('列出可见的评测案例编号及类型',LIMIT,[]),
+    'get_model_comparison':('查看已揭晓的对比摘要，省略模型标识及输出',
+        {**LIMIT,'comparison_id':IDENT},[]),
+    'get_agent_performance':('查看角色版本的运行、失败和缺口计数',{**EVAL_PERIOD,**LIMIT},[]),
+    'get_quality_trends':('读取按日期和检查范围分组的质量趋势',{**EVAL_PERIOD,**LIMIT},[]),
+}
 COLLAB_TOOLS = {
     'list_agents':('列出六个协同角色与分工',LIMIT,[]),
     'start_collaborative_investigation':('从既有快照启动协同调查，遵守共享预算，不调用模型',
@@ -113,6 +127,7 @@ TOOLS = {
         {'day': {'type': 'string', 'format': 'date', 'maxLength': 10}, **LIMIT}, []),
     **COLLAB_TOOLS,
     **MANAGEMENT_TOOLS,
+    **EVALUATION_TOOLS,
 }
 
 
@@ -534,9 +549,49 @@ class ToolCall:
                           conflict_count=len(r.get('conflicts',[])))
         return {**common,**page}
 
+    def _evaluation(self,name,args,scope):
+        from . import replay
+        from .comparison import summarize
+        center=self.app.evaluation
+        if name=='list_evaluation_cases':
+            return self.paged([pick(c,'id','source','category','version') for c in center.cases(scope)])
+        if name=='get_model_comparison':
+            if args.get('comparison_id'):
+                items=[summarize(center.compare.get(scope,args['comparison_id']))]
+            else:
+                items=center.compare.recent(scope)
+            return self.paged([{**pick(c,'id','at','kind','repeat','version','complete','comparable','cohort'),
+                'results':[pick(v,'arm','total','ok','failure_rate','score','citations','facts','ms','tokens',
+                                'unsupported','forbidden','reviewed') for v in c['results']]} for c in items if c['revealed']])
+        if name in ('get_agent_performance','get_quality_trends'):
+            data=center.trends(scope,args.get('days',30))
+            page=self.paged(data['agents' if name=='get_agent_performance' else 'daily'])
+            page['truncated'] |= data['limited']
+            return page
+        run=self.app.collab.get(scope,args['run_id'])
+        if run['time_to']-run['time_from']>self.policy['hours']*3600:
+            raise AppError('调查超过当前查询时间限制。',403)
+        if name in ('get_investigation_score','get_evaluation_details'):
+            q=center.evaluate(scope,run)
+            info=pick(q,'version','basis','score','weight','citation_rate','fact_rate','unsupported','forbidden')
+            if name=='get_evaluation_details':
+                info.update(self.paged([pick(c,'id','weight','score','passed','total') for c in q['checks']]))
+            return info
+        with self.app.storage.connect() as db:
+            if name=='get_replay_timeline':
+                data=replay.timeline(db,scope,run)
+                return {'legacy':data['legacy'],**self.paged([pick(e,'seq','at','phase','used','count','added','removed')
+                        for e in data['items'] if e['seq']>args.get('after',0)])}
+            view=replay.step(db,scope,run,args['seq'])
+        return {**pick(view,'phase','seq','legacy','used','budget','status'),
+                'tasks':[pick(t,'status','attempts','at') for t in list(view['tasks'].values())[:self.limit]],
+                **self.paged([pick(f,'role','code','status','support','against') for f in view['findings']])}
+
     def _invoke(self, name, args):
         start = self.now - args.get('hours', min(self.policy['hours'], 24))*3600
         source = self.principal['source']
+        if name in EVALUATION_TOOLS:
+            return self._evaluation(name,args,source)
         if name in MANAGEMENT_TOOLS:
             return self._management(name,args)
         if name in COLLAB_TOOLS:

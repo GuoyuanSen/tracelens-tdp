@@ -228,6 +228,13 @@ class Gateway:
         args = body.get('arguments')
         if args is None:
             args = {}
+            if name in ('get_investigation_score','get_evaluation_details','get_replay_timeline','get_replay_step'):
+                runs=sample.collab.recent(DEMO_SOURCE)
+                if not runs:
+                    raise AppError('请先运行协同调查演练。')
+                args={'run_id':runs[0]['id']}
+                if name=='get_replay_step':
+                    args['seq']=1
             if name=='get_agent_profile':
                 args={'profile_id':'network'}
             if name=='get_agent_team':

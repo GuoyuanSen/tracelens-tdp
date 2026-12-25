@@ -7,6 +7,7 @@ import time
 import uuid
 
 from .agent import Plan, snapshot_for
+from . import replay, quality
 from .analysts import Evidence, MODES, STATES
 from .profiles import BY_TOOL, participants, state_for, role_rows, run_role, review_role, team_rows
 from .demo import DEMO_SOURCE
@@ -99,6 +100,7 @@ class Collaboration:
                 id TEXT PRIMARY KEY, scope TEXT, cid TEXT, sid TEXT, owner TEXT, command TEXT, doc TEXT);
               CREATE INDEX IF NOT EXISTS collab_scope ON collaborations(scope,cid,sid);
             """)
+            replay.schema(db)
 
     def get(self,scope,key,db=None):
         if db is None:
@@ -172,6 +174,7 @@ class Collaboration:
                 else:
                     db.execute('INSERT INTO collaborations VALUES(?,?,?,?,?,?,?)',
                                (key,scope,case['id'],snap['id'],owner,'',json.dumps(run)))
+                replay.record(db,run,'retry' if retry else 'start',json.loads(retry['original']) if retry else None)
             initial=copy.deepcopy(run)
             worker=threading.Thread(target=self._work,args=(case,snap,run,authorize,approval,retry),
                                     daemon=True,name='collaboration-'+key[:8])
@@ -197,6 +200,7 @@ class Collaboration:
             if command=='resume' and record[0]!='pause':
                 raise AppError('当前调查未暂停。',409)
             db.execute('UPDATE collaborations SET command=? WHERE id=?',('' if command=='resume' else command,key))
+            replay.record(db,run,command,run)
         self.wake.set()
         return self.get(scope,key)
 
@@ -219,18 +223,22 @@ class Collaboration:
             raise AppError('平台已变化。',409)
         run.update(status='running',reason='',current=None)
         run.pop('ended_at',None)
+        run.pop('quality',None)
         task_state(run,'commander','running','按原范围重试失败任务')
         return self._launch(case,snap,run,'web',None,None,{'original':original,'role':role})
 
-    def _save(self,run,final=False):
+    def _save(self,run,final=False,phase='collect'):
         summary(run)
         with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            prior=json.loads(db.execute('SELECT doc FROM collaborations WHERE id=?',(run['id'],)).fetchone()[0])
             if final:
-                db.execute('BEGIN IMMEDIATE')
                 control=db.execute('SELECT command FROM collaborations WHERE id=?',(run['id'],)).fetchone()
                 if control and control[0]=='stop' and run['status'] in ('finished','partial'):
                     run.update(status='stopped',reason=REASONS['stopped'])
                     task_state(run,'commander','stopped',run['reason'])
+                replay.finalize(run)
+            replay.record(db,run,'final' if final else phase,prior)
             db.execute('UPDATE collaborations SET doc=? WHERE id=?',(json.dumps(run,ensure_ascii=False),run['id']))
             if final:
                 db.execute('DELETE FROM investigation_lease WHERE run_id=?',(run['id'],))
@@ -249,12 +257,12 @@ class Collaboration:
                 if run['status']=='paused':
                     run['status']='running'
                     log(run,'commander','已继续调查')
-                    self._save(run)
+                    self._save(run,phase='resumed')
                 return
             if run['status']!='paused':
                 run['status']='paused'
                 log(run,'commander','已暂停派发，保留预算和当前证据')
-                self._save(run)
+                self._save(run,phase='paused')
             self.wake.wait(.5)
             self.wake.clear()
 
@@ -292,7 +300,7 @@ class Collaboration:
                     continue
                 work.append(role)
                 task_state(run,role,'running','阶段 %d · 分析已授权的证据'%stage)
-            self._save(run)
+            self._save(run,phase='dispatch')
             if not work:
                 continue
             with ThreadPoolExecutor(max_workers=4,thread_name_prefix='local-analyst') as pool:
@@ -308,7 +316,7 @@ class Collaboration:
 
     def _review(self,run,board,retry=False):
         task_state(run,'reviewer','running','检查时序、设备身份、历史授权和来源分歧')
-        self._save(run)
+        self._save(run,phase='review')
         others=[f for f in run['findings'] if f['role']!='reviewer']
         run['findings']=others[:]
         try:
@@ -321,7 +329,7 @@ class Collaboration:
                                'codes':[f['code'] for f in result],
                                'requests':list(dict.fromkeys(t for f in result+others
                                    if f['status'] in ('conflicted','suspicious') for t in f['targets']))[:12]})
-        self._save(run)
+        self._save(run,phase='reviewed')
 
     @staticmethod
     def _prioritize(run,plan):
@@ -353,16 +361,17 @@ class Collaboration:
                 t['prior']=t['status']
                 t['status']='awaiting'
         log(run,'commander','已分配关联查询 · '+item['target'])
-        self._save(run)
+        self._save(run,phase='queue')
         check()
         run['used']+=1
         run['remaining']=max(0,run['remaining']-1)
-        self._save(run)
+        self._save(run,phase='query')
         try:
             child=self.app.pivot(parent,item['parent_snapshot'],item['target'],item['refs'])
         except Exception:
             run['steps'].append(dict(item,error=True))
             log(run,'network','追加查询失败，保留已使用的预算')
+            self._save(run,phase='failed_query')
             return None
         finally:
             run['current']=None
@@ -373,7 +382,7 @@ class Collaboration:
         run['steps'].append(dict(item,case_id=child['id'],snapshot_id=snap['id'],
                                  events=len(snap['analysis']['evidence']),partial=snap['analysis']['coverage']['partial']))
         log(run,'network','已保存关联快照 · '+child['ip'])
-        self._save(run)
+        self._save(run,phase='result')
         board.collect(child,snap)
         return child
 
@@ -531,4 +540,4 @@ def report(run):
         for c in advice['claims']:
             lines.append('- '+markdown_text(c['conclusion'])+' · '+', '.join(c['support']+c['against']))
     lines+=['','本报告记录调查时的证据。关联记录不等于失陷，未发现证据不能证明安全。']
-    return '\n'.join(lines)+'\n'
+    return '\n'.join(lines)+'\n'+quality.report(run.get('quality'))

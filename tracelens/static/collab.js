@@ -96,6 +96,7 @@ function header(run,config){
     ${run.status!=='stopping'?btn('stop','停止调查','','small stop'):''}`:'';
   const metric=(name,value)=>`<div><small>${name}</small><b>${value}</b></div>`;
   return heading(config.mode==='demo'?demoText:config.tdp_url,`<a class="button small" href="#collab">调查列表</a>${actions}
+    ${!active(run)?`<a class="button small" href="#evaluation/review/${run.id}">调查评估</a><a class="button small" href="#evaluation/replay/${run.id}">回放调查</a>`:''}
     <a class="button small" href="${linked('graph',run)}">${icon('agent')} 关系图谱</a>${btn('export',icon('download')+' 导出报告','','primary')}`)+
     `<section class="panel co-overview"><div><div class="actions">${tag(run.status)}${run.configuration?badge(run.configuration.team.name+' · v'+run.configuration.team.rev):''}${badge(modes[run.mode][0]+'模式 · '+run.max_depth+' 层')}
     ${badge(run.assisted?'AI 辅助规划':'本地规则','blue')}</div><h2 class="ip">${esc(run.target)}</h2>

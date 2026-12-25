@@ -75,6 +75,17 @@ def check_package(server, url):
                 if (run['status']!='finished' or len(run['tasks'])!=6 or run['used']>4
                         or not any(f['code']=='before_block' for f in run['findings'])):
                     raise RuntimeError('Packaged collaboration failed')
+                review_args={'scope':lookup['scope'],'run_id':run['id']}
+                review=request('/api/evaluation/review',review_args)
+                if len(review['quality']['checks'])!=6 or review['timeline']['legacy']:
+                    raise RuntimeError('Packaged assessment failed')
+                frame=request('/api/evaluation/step',dict(review_args,seq=len(review['timeline']['items'])))
+                if frame['phase']!='final' or not frame['evidence']:
+                    raise RuntimeError('Packaged replay failed')
+                test=request('/api/evaluation/compare',dict(scope=lookup['scope'],kind='team',
+                             variants=['standard','triage'],cases=['timing']))
+                if not test['complete'] or test['revealed']:
+                    raise RuntimeError('Packaged blind comparison failed')
                 management=request('/api/management')
                 profile=request('/api/management/roles',{'base':'endpoint','name':'Offline test','model':'local'})
                 team=request('/api/management/teams',{'name':'Private test','groups':[['network'],[profile['id']]],

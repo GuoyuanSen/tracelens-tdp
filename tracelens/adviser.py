@@ -150,6 +150,10 @@ class Adviser:
                     raise ValueError()
                 if p.get('test')=='connection':
                     result={'connected':True}
+                elif p.get('test')=='benchmark':
+                    from .comparison import parse_answers
+                    claims=parse_answers(text,{r['ref'] for r in p['packet']['evidence']})
+                    result={'claims':claims,'references_valid':True}
                 else:
                     claims=validate_claims(text,{r['ref'] for r in p['packet']['evidence']})
                     result={'claims':claims,'verified':False,'references_valid':True}
@@ -171,7 +175,9 @@ class Adviser:
             db.execute('BEGIN IMMEDIATE')
             latest=self.app.collab.get(case['source'],run['id'],db)
             self.verify(case,snap,role,approval,latest)
+            from .replay import record
             latest['advice'][role]=result
+            record(db,latest,'advice',run)
             db.execute('UPDATE collaborations SET doc=? WHERE id=?',(json.dumps(latest),run['id']))
         return result
 

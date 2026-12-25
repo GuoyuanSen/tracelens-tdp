@@ -41,11 +41,12 @@ def check(command):
                      'arguments':{'target':'c2-demo.example.com','destination':'203.0.113.40'}}})
         items.append({'id':8,'method':'tools/call','params':{'name':'list_agents','arguments':{}}})
         items.append({'id':9,'method':'tools/call','params':{'name':'get_agent_team','arguments':{'team_id':'standard'}}})
+        items.append({'id':10,'method':'tools/call','params':{'name':'list_evaluation_cases','arguments':{}}})
         data = ''.join(json.dumps({'jsonrpc':'2.0', **item}) + '\n' for item in items)
         result = subprocess.run([*command, '--mcp', '--data-dir', directory], input=data.encode(),
                                 stdout=subprocess.PIPE, env=env, timeout=45, check=True)
         replies = [json.loads(line) for line in result.stdout.splitlines()]
-        if [r['id'] for r in replies] != [1,2,3,4,5,6,7,8,9]:
+        if [r['id'] for r in replies] != [1,2,3,4,5,6,7,8,9,10]:
             raise RuntimeError('Unexpected JSON-RPC framing')
         if {t['name'] for t in replies[1]['result']['tools']} != set(TOOLS):
             raise RuntimeError('Incomplete MCP catalog')
@@ -61,6 +62,8 @@ def check(command):
             raise RuntimeError('Missing collaborative roles')
         if not replies[8]['result']['structuredContent']['groups']:
             raise RuntimeError('Missing team template')
+        if len(replies[9]['result']['structuredContent']['items'])!=12:
+            raise RuntimeError('Missing synthetic benchmarks')
         host = replies[2]['result']['structuredContent']
         if host['mode'] != 'demo' or not host['refs']:
             raise RuntimeError('Demo query failed')

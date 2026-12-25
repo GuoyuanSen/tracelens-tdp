@@ -5,6 +5,7 @@ export function badge(text,tone='') {return `<span class="badge ${tone}">${esc(t
 export function inputField(label,name,value='',type='text',hint='',extra='') {return `<div class="field"><label for="${name}">${label}</label><input id="${name}" name="${name}" type="${type}" value="${esc(value)}" ${extra}>${hint?`<small>${hint}</small>`:''}</div>`;}
 
 const shapes = {
+  evaluation:'M3 3v18h18 M7 16v-3 M12 16V7 M17 16v-6 M7 7l3-3 3 2 6-4',
   management:'M8 3h8v6H8z M3 15h7v6H3z M14 15h7v6h-7z M12 9v3 M6 15v-3h12v3',
   collab:'M12 2a3 3 0 1 1-.01 0M5 12a3 3 0 1 1-.01 0M19 12a3 3 0 1 1-.01 0M10 7l-3 5M14 7l3 5M8 17l4 4 4-4',
   exchange:'M3 8h18l-5-5M21 16H3l5 5',

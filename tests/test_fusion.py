@@ -149,7 +149,7 @@ class FusionTests(unittest.TestCase):
             results = {name:caller.run(name,{'target':EXAMPLE}) for name in FUSION_TOOLS}
             gateway.assert_not_called()
             external.assert_not_called()
-        self.assertEqual(len(TOOLS)-len(WRITES),51)
+        self.assertEqual(len(TOOLS)-len(WRITES),59)
         self.assertFalse(set(FUSION_TOOLS)&WRITES)
         for value in ('test-device','viewer.exe','private-user','private-path','private-host','a'*64,EXAMPLE,IP):
             self.assertNotIn(value,json.dumps(results))

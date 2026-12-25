@@ -1,6 +1,9 @@
 import {esc,stamp,badge,icon} from './ui.js';
 
 const labels={
+  get_investigation_score:'调查质量',get_evaluation_details:'评分依据',get_replay_timeline:'回放时间线',
+  get_replay_step:'步骤摘要',list_evaluation_cases:'评测案例',get_model_comparison:'效果对比',
+  get_agent_performance:'角色表现',get_quality_trends:'质量趋势',
   list_agent_profiles:'角色配置列表',get_agent_profile:'角色能力',list_agent_teams:'团队列表',
   get_agent_team:'团队编排',get_model_status:'模型状态',get_model_usage:'模型用量',
   list_agents:'调查团队',start_collaborative_investigation:'启动协同调查',get_investigation_plan:'协同计划',
@@ -60,7 +63,7 @@ function connect(data,client) {
     <aside class="panel"><div class="panel-header"><h2>首次接入</h2>${icon('shield')}</div>
       <ol class="mcp-steps">
         <li>先在 <button data-action="mcp-tab" data-key="debug">在线调试</button> 中试跑合成案例，调试不会读取真实平台。</li>
-        <li>启用 MCP，在 <button data-action="mcp-tab" data-key="policy">权限设置</button> 选择工具和查询上限。新工作区默认选择 51 个只读工具。</li>
+        <li>启用 MCP，在 <button data-action="mcp-tab" data-key="policy">权限设置</button> 选择工具和查询上限。新工作区默认选择 59 个只读工具。</li>
         <li>创建客户端专用令牌，保存配置，在客户端刷新工具列表。</li>
       </ol>
       <div class="mcp-example">可以这样问<p>用 TraceLens 查看今天的值守简报，列出需要复核的对象和证据档案。</p></div>
