@@ -60,7 +60,10 @@ def sign_query(api_key, secret, timestamp):
 def request_json(url, body, headers=None, timeout=30, form=False):
     try:
         context = ssl.create_default_context(cafile=os.environ.get('TRACELENS_CA_FILE') or None)
-        opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=context))
+        handlers=[NoRedirect(),urllib.request.HTTPSHandler(context=context)]
+        if urllib.parse.urlsplit(url).hostname in ('127.0.0.1','::1','localhost'):
+            handlers.insert(0,urllib.request.ProxyHandler({}))
+        opener = urllib.request.build_opener(*handlers)
         if body is None:
             req = urllib.request.Request(url, headers=headers or {}, method='GET')
         else:

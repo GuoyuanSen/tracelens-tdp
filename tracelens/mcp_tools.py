@@ -59,11 +59,20 @@ INTEL_TOOLS = {
     'get_intelligence_conflicts': ('查看来源冲突、独立来源计数及历史研判提示', TARGET,['target']),
     'get_indicator_relations': ('查看当前工作区内的关联档案和对象代号', {**TARGET,**LIMIT},['target']),
 }
+PROFILE_ID={'type':'string','pattern':'^[a-z0-9_-]{1,40}$'}
+MANAGEMENT_TOOLS={
+    'list_agent_profiles':('列出角色代号、基础类型和版本，不返回自定义文本',LIMIT,[]),
+    'get_agent_profile':('查看角色的内置只读能力、来源和策略',{'profile_id':PROFILE_ID},['profile_id']),
+    'list_agent_teams':('列出调查团队代号、启用状态和版本',LIMIT,[]),
+    'get_agent_team':('查看团队阶段和成员代号',{'team_id':PROFILE_ID},['team_id']),
+    'get_model_status':('查看工作区模型配置可用状态，不向模型发起连接',LIMIT,[]),
+    'get_model_usage':('查看 UTC+8 当日模型用量摘要',LIMIT,[]),
+}
 RUN = {'run_id':IDENT}
 COLLAB_TOOLS = {
     'list_agents':('列出六个协同角色与分工',LIMIT,[]),
     'start_collaborative_investigation':('从既有快照启动协同调查，遵守共享预算，不调用模型',
-        {**CASE,'mode':{'type':'string','enum':list(MODES)}},['case_id','snapshot_id']),
+        {**CASE,'mode':{'type':'string','enum':list(MODES)},'team_id':PROFILE_ID},['case_id','snapshot_id']),
     'get_investigation_plan':('查看任务依赖、追加查询、深度和复核计划',{**RUN,**LIMIT},['run_id']),
     'get_agent_tasks':('查看各角色状态和执行次数',{**RUN,**LIMIT},['run_id']),
     'get_agent_findings':('查看脱敏的结构化发现和本轮证据编号',{**RUN,**LIMIT},['run_id']),
@@ -103,6 +112,7 @@ TOOLS = {
     'get_daily_brief': ('查看 UTC+8 的每日值守简报，默认今天',
         {'day': {'type': 'string', 'format': 'date', 'maxLength': 10}, **LIMIT}, []),
     **COLLAB_TOOLS,
+    **MANAGEMENT_TOOLS,
 }
 
 
@@ -455,6 +465,31 @@ class ToolCall:
         page['truncated'] |= len(chosen)<len(nodes)
         return {**page,'root':alias('node',graph['root']),'nodes':[project(nodes[i]) for i in chosen]}
 
+    def _management(self,name,args):
+        if name in ('get_model_status','get_model_usage'):
+            if self.demo:
+                return self.paged([])
+            models=self.app.models.public()
+            usage=self.app.models.usage()
+            if name=='get_model_usage':
+                return self.paged([dict(model_id=k,**u) for k,u in usage.items()])
+            return self.paged([dict(model_id=k,**pick(v,'enabled','permitted','internal','rev'),
+                              **pick(usage[k],'last_at','last_status')) for k,v in models.items()])
+        profiles=self.app.profiles.catalog()
+        roles=profiles['roles']
+        teams=profiles['teams']
+        if name=='list_agent_profiles':
+            return self.paged([pick(r,'id','base','rev','enabled') for r in roles.values()])
+        if name=='list_agent_teams':
+            return self.paged([pick(t,'id','rev','enabled','policy') for t in teams.values()])
+        if name=='get_agent_profile' and args['profile_id'] in roles:
+            r=roles[args['profile_id']]
+            return {**pick(r,'id','rev','enabled','base','tools','sources','fields','priority','condition','output','mask'),
+                    'strategy':r['model'] if r['model'] in ('local','default') else 'dedicated'}
+        if name=='get_agent_team' and args['team_id'] in teams:
+            return pick(teams[args['team_id']],'id','rev','enabled','groups','policy')
+        raise AppError('没有对应的配置。',404)
+
     def _collab(self,name,args,source):
         if name=='list_agents':
             return self.paged([{'role':role,'name':r[0],'goal':r[1]} for role,r in ROLES.items()])
@@ -470,7 +505,7 @@ class ToolCall:
             mode=args.get('mode','standard')
             budget=min(self.policy['budget'],MODES[mode][0])
             r=hub.start(case,snap,mode,self.principal['id'],budget,
-                lambda:self.app.mcp.may_continue(self.principal,hours,budget,name))
+                lambda:self.app.mcp.may_continue(self.principal,hours,budget,name),team=args.get('team_id','standard'))
             return {'run_id':r['id'],**pick(r,'status','budget','max_depth','max_reviews')}
         key=args['run_id']
         if name=='stop_collaborative_investigation':
@@ -502,6 +537,8 @@ class ToolCall:
     def _invoke(self, name, args):
         start = self.now - args.get('hours', min(self.policy['hours'], 24))*3600
         source = self.principal['source']
+        if name in MANAGEMENT_TOOLS:
+            return self._management(name,args)
         if name in COLLAB_TOOLS:
             return self._collab(name,args,source)
         if name in GRAPH_TOOLS:

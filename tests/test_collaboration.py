@@ -219,7 +219,7 @@ class CollaborationTests(unittest.TestCase):
 
     def test_mcp_grants_readonly_owner_and_output_projection(self):
         self.enable()
-        self.assertEqual(len(TOOLS),50)
+        self.assertEqual(len(TOOLS),56)
         self.assertEqual(len(WRITES),5)
         self.assertEqual(len(COLLAB_TOOLS),8)
         old=self.issue()

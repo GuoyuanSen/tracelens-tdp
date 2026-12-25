@@ -12,6 +12,8 @@ from urllib.parse import urlsplit
 from . import __version__
 from .collaboration import Collaboration, report as collaboration_report
 from .adviser import Adviser
+from .profiles import Profiles
+from .models import Models
 from .exchange import Exchange
 from .graph import Graph
 from .telemetry import Telemetry
@@ -48,6 +50,8 @@ FILES = {'/': ('index.html', 'text/html; charset=utf-8'),
          '/mcp.css': ('mcp.css', 'text/css; charset=utf-8'),
          '/watch.js': ('watch.js', 'text/javascript; charset=utf-8'),
          '/watch.css': ('watch.css', 'text/css; charset=utf-8'),
+         '/management.js': ('management.js', 'text/javascript; charset=utf-8'),
+         '/management.css': ('management.css', 'text/css; charset=utf-8'),
          '/collab.js': ('collab.js', 'text/javascript; charset=utf-8'),
          '/collab.css': ('collab.css', 'text/css; charset=utf-8'),
          '/agent.js': ('agent.js', 'text/javascript; charset=utf-8'),
@@ -76,6 +80,8 @@ class Application:
         self.agent = Investigator(storage, self.pivot, self.memory, self.intel, self.telemetry)
         self.watch = Watch(self, hooks)
         self.mcp = Gateway(self, account, origin)
+        self.models = Models(self)
+        self.profiles = Profiles(self)
         self.adviser = Adviser(self)
         self.collab = Collaboration(self)
 
@@ -116,6 +122,8 @@ class Application:
                                           refs if refs is not None else relation['evidence'])
 
     def get(self, path):
+        if path=='/api/management':
+            return self.profiles.dashboard()
         if path=='/api/collab':
             return {'runs':self.collab.recent(self.watch.source())}
         if path.startswith('/api/collab/'):
@@ -178,6 +186,8 @@ class Application:
         raise AppError('资源不存在。', 404)
 
     def post(self, path, body):
+        if path.startswith('/api/management/'):
+            return self.profiles.dispatch(path.split('/')[-1],body)
         if path.startswith('/api/collab/'):
             action=path.split('/')[-1]
             scope=self.watch.source()
@@ -195,12 +205,12 @@ class Application:
                 raise AppError('当前平台不可使用该档案。',409)
             snap=snapshot_for(case,body.get('snapshot_id'))
             if action=='start':
-                if set(body)-{'case_id','snapshot_id','mode','approval'}:
+                if set(body)-{'case_id','snapshot_id','mode','approval','team'}:
                     raise AppError('协同调查不接受自定义目标或工具。')
-                return self.collab.start(case,snap,body.get('mode','standard'),approval=body.get('approval'))
+                return self.collab.start(case,snap,body.get('mode','standard'),approval=body.get('approval'),team=body.get('team','standard'))
             run=self.collab.get(scope,key) if key else None
             if action=='preview':
-                return self.adviser.issue(case,snap,body.get('role'),run)
+                return self.adviser.issue(case,snap,body.get('role'),run,body.get('team','standard'))
             if not run:
                 raise AppError('请指定要辅助核对的调查。')
             return self.adviser.attach(case,snap,body.get('role'),body.get('approval'),run)
@@ -357,7 +367,7 @@ class Application:
                 history['intelligence']=self.intel.context(case['source'],snapshot['analysis'])
                 if body['history'] != history:
                     raise AppError('历史研判或知识已更新，请重新预览。',409)
-            result = generate(config, snapshot['analysis'], history)
+            result = self.models.classic(generate,config,snapshot['analysis'],history)
             if history is not None:
                 result['history_ids']=[k['id'] for k in history['knowledge']]
             result['created_at'] = int(time.time())

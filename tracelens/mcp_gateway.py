@@ -228,6 +228,10 @@ class Gateway:
         args = body.get('arguments')
         if args is None:
             args = {}
+            if name=='get_agent_profile':
+                args={'profile_id':'network'}
+            if name=='get_agent_team':
+                args={'team_id':'standard'}
             if name in COLLAB_TOOLS and name!='list_agents':
                 # Keep interactive tool previews isolated from real work and the single-agent exercise.
                 deadline=time.monotonic()+5

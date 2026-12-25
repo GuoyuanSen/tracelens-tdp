@@ -52,7 +52,10 @@ def generate(config, analysis, history=None):
                   '支持证据：' + (', '.join(claim['support']) or '无'),
                   '反对证据：' + (', '.join(claim['against']) or '未提供；不代表假设成立'),
                   '缺失信息：' + '；'.join(claim['gaps']), '下一步：' + '；'.join(claim['next_steps']), '']
-    return {'text': '\n'.join(lines), 'claims': claims, 'model': config['ai_model'], 'endpoint': endpoint,
+    usage=result.get('usage')
+    reported={k:v for k,v in usage.items() if k in ('prompt_tokens','completion_tokens','total_tokens')
+              and type(v) is int and 0<=v<=10**9} if isinstance(usage,dict) else {}
+    return {'text': '\n'.join(lines), 'claims': claims, 'usage':reported, 'model': config['ai_model'], 'endpoint': endpoint,
             'warnings': ['结构与引用存在性已检查，语义正确性仍须人工核对。'],
             'sent_evidence': len(packet['evidence']), 'verified': False, 'structure_valid': True}
 

@@ -7,14 +7,15 @@ import time
 import uuid
 
 from .agent import Plan, snapshot_for
-from .analysts import ANALYSTS, Evidence, MODES, ROLES, SPECIALISTS, STATES, review
+from .analysts import Evidence, MODES, STATES
+from .profiles import BY_TOOL, participants, state_for, role_rows, run_role, review_role, team_rows
 from .demo import DEMO_SOURCE
 from .investigation import markdown_text
 from .tdp import AppError
 
 ACTIVE = ('running','paused')
 TERMINAL = ('finished','partial','stopped','interrupted','failed')
-REASONS = {'budget':'达到共享查询上限','complete':'没有更多符合范围的关联对象',
+REASONS = {'offline':'离线复核已完成，未追加平台查询','budget':'达到共享查询上限','complete':'没有更多符合范围的关联对象',
            'failed':'调查未完成，已保留可用记录','stopped':'已停止派发，保留已返回的结果',
            'authorization':'来源、权限或连接状态变化，已停止后续查询',
            'error':'部分任务失败，请核对来源后重试','retry':'单独重试完成，已重新复核',
@@ -34,7 +35,7 @@ def task_state(run,role,status,message):
     log(run,role,message)
 
 
-def new_run(case,snap,mode,budget,assisted):
+def new_run(case,snap,mode,budget,assisted,configuration):
     cap,depth,rounds=MODES[mode]
     a=snap['analysis']
     run={'id':uuid.uuid4().hex,'case_id':case['id'],'snapshot_id':snap['id'],'target':case['ip'],
@@ -42,8 +43,12 @@ def new_run(case,snap,mode,budget,assisted):
          'max_depth':depth,'max_reviews':rounds,'reviews':[],'status':'running','reason':'',
          'started_at':int(time.time()),'assisted':assisted,'tasks':{},'steps':[],'pending':[],
          'findings':[],'evidence':{},'gaps':[],'log':[],'remaining':0,'advice':{},'current':None}
-    for role,(name,goal) in ROLES.items():
-        deps=[] if role=='commander' else list(SPECIALISTS) if role=='reviewer' else ['commander']
+    run['configuration']=configuration
+    groups=[['commander'],*configuration['team']['groups'],['reviewer']]
+    for role,p in configuration['roles'].items():
+        name,goal=p['name'],p['goal']
+        stage=next(i for i,g in enumerate(groups) if role in g)
+        deps=groups[stage-1] if stage else []
         run['tasks'][role]={'role':role,'name':name,'goal':goal,'depends':deps,'attempts':0,
                             'status':'waiting','summary':'等待分配'}
     summary(run)
@@ -70,7 +75,7 @@ def combine(run,role,items):
 
 def summary(run):
     findings=run['findings']
-    findings.sort(key=lambda f:list(ROLES).index(f['role']))
+    findings.sort(key=lambda f:list(run['tasks']).index(f['role']))
     gaps=[f['next'] for f in findings if f['status']=='insufficient' and f['next']]
     run['gaps']=list(dict.fromkeys(gaps))
     run['conflicts']=[f['code'] for f in findings if f['status']=='conflicted' and f['role']!='reviewer']
@@ -133,16 +138,21 @@ class Collaboration:
                                                   'target','used','budget','reason')})
             return result
 
-    def start(self,case,snap,mode='standard',owner='web',limit=8,authorize=None,approval=None):
+    def start(self,case,snap,mode='standard',owner='web',limit=8,authorize=None,approval=None,team='standard'):
         if not isinstance(mode,str) or mode not in MODES:
             raise AppError('请选择快速、标准或深度模式。')
+        configuration=self.app.profiles.plan(team)
         if approval is not None:
-            self.app.adviser.verify(case,snap,'commander',approval)
-        if case['source']!=DEMO_SOURCE:
+            self.app.adviser.verify(case,snap,'commander',approval,team=team)
+        offline=case['source']!=DEMO_SOURCE and self.app.sources.offline()
+        if offline:
+            if configuration['team']['policy']!='local' or owner!='web' or case['source']!=self.app.watch.source():
+                raise AppError('请在工作台选择仅本地规则团队复核已有快照。',403)
+        elif case['source']!=DEMO_SOURCE:
             self.app.case_client(case,snap['analysis'])
-            if self.app.sources.offline():
-                raise AppError('离线模式下仅可使用合成演练。',403)
-        run=new_run(case,snap,mode,limit,approval is not None)
+        run=new_run(case,snap,mode,limit,approval is not None,configuration)
+        if offline:
+            run.update(local_snapshot=True,budget=0,max_reviews=1)
         return self._launch(case,snap,run,owner,authorize,approval,None)
 
     def _launch(self,case,snap,run,owner,authorize,approval,retry):
@@ -191,7 +201,7 @@ class Collaboration:
         return self.get(scope,key)
 
     def retry(self,scope,key,role):
-        if role not in (*SPECIALISTS,'pivot','reviewer'):
+        if not isinstance(role,str) or role=='commander':
             raise AppError('只可重试失败的任务。')
         with self.store.connect() as db:
             run=self.get(scope,key,db)
@@ -201,7 +211,7 @@ class Collaboration:
         if role=='pivot':
             if run['used']>=run['budget'] or not any(s.get('error') for s in run['steps']):
                 raise AppError('没有可重试的查询或剩余预算。',409)
-        elif run['tasks'][role]['status']!='failed':
+        elif role not in run['tasks'] or run['tasks'][role]['status']!='failed':
             raise AppError('该角色没有失败任务。',409)
         case=self.store.get(run['case_id'])
         snap=snapshot_for(case,run['snapshot_id'])
@@ -228,7 +238,7 @@ class Collaboration:
     def _checkpoint(self,run,scope,authorize):
         while True:
             if (not self.app.agent._continue(run['id']) or not self.app.watch.allowed()
-                    or (scope!=DEMO_SOURCE and (self.app.watch.source()!=scope or self.app.sources.offline()))
+                    or (scope!=DEMO_SOURCE and (self.app.watch.source()!=scope or (self.app.sources.offline() and not run.get('local_snapshot'))))
                     or (authorize and not authorize())):
                 raise Halt('authorization')
             with self.store.connect() as db:
@@ -248,39 +258,53 @@ class Collaboration:
             self.wake.wait(.5)
             self.wake.clear()
 
-    def _analyze(self,run,board,roles):
-        if 'intel' in roles:
+    def _analyze(self,run,board,roles,check):
+        cfg=state_for(run)
+        profiles=cfg['roles']
+        enriched=[k for k in roles if set(profiles[k]['tools']) & {'intel','history'}]
+        if enriched:
             try:
                 board.enrich()
             except Exception:
-                run['findings']=[f for f in run['findings'] if f['role']!='intel']
-                task_state(run,'intel','failed','情报与历史读取失败，可单独重试')
-        run['evidence']=board.snapshot()
+                run['findings']=[f for f in run['findings'] if f['role'] not in enriched]
+                for k in enriched:
+                    task_state(run,k,'failed','情报与历史读取失败，可单独重试')
+        run['evidence']=team_rows(profiles,board.snapshot())
         run['coverage']=flags(board,run)
-        work=[]
-        for role in roles:
-            t=run['tasks'][role]
-            if t['status']=='failed':
-                continue
-            if run['mode']=='quick' and role in ('dns','endpoint'):
-                enabled=any((r['type']=='dns')==(role=='dns') for r in board.events.values())
-                if not enabled:
-                    if t['status']!='skipped':
-                        task_state(run,role,'skipped','快速模式未发现适用的本地记录')
+        for stage,group in enumerate(cfg['team']['groups'],1):
+            check()
+            work=[]
+            for role in sorted(group,key=lambda k:-profiles[k]['priority']):
+                t=run['tasks'][role]
+                if role not in roles or t['status']=='failed':
                     continue
-            work.append(role)
-            task_state(run,role,'running','分析共享证据')
-        self._save(run)
-        with ThreadPoolExecutor(max_workers=4,thread_name_prefix='local-analyst') as pool:
-            jobs={pool.submit(ANALYSTS[k],run['evidence'],run['coverage']):k for k in work}
-            for job in as_completed(jobs):
-                role=jobs[job]
-                try:
-                    combine(run,role,job.result())
-                except Exception:
+                p=profiles[role]
+                rows=role_rows(p,run['evidence'])
+                matched=any(r['provider'] in BY_TOOL[tool] for tool in p['tools'] for r in rows.values())
+                risky=any(r.get('verdict') in ('malicious','suspicious') or
+                          str(r.get('severity','')).lower() in ('high','critical','3','4') for r in rows.values())
+                needs_match=p['condition']=='matched' or (p['condition']=='auto' and
+                             run['mode']=='quick' and p['base'] in ('dns','endpoint'))
+                if (needs_match and not matched) or (p['condition']=='risk' and not risky):
                     run['findings']=[f for f in run['findings'] if f['role']!=role]
-                    task_state(run,role,'failed','本地分析未完成，可单独重试')
-        self._save(run)
+                    if t['status']!='skipped':
+                        task_state(run,role,'skipped','未满足当前角色参与条件')
+                    continue
+                work.append(role)
+                task_state(run,role,'running','阶段 %d · 分析已授权的证据'%stage)
+            self._save(run)
+            if not work:
+                continue
+            with ThreadPoolExecutor(max_workers=4,thread_name_prefix='local-analyst') as pool:
+                jobs={pool.submit(run_role,profiles[k],run['evidence'],run['coverage']):k for k in work}
+                for job in as_completed(jobs):
+                    role=jobs[job]
+                    try:
+                        combine(run,role,job.result())
+                    except Exception:
+                        run['findings']=[f for f in run['findings'] if f['role']!=role]
+                        task_state(run,role,'failed','本地分析未完成，可单独重试')
+            self._save(run)
 
     def _review(self,run,board,retry=False):
         task_state(run,'reviewer','running','检查时序、设备身份、历史授权和来源分歧')
@@ -288,7 +312,7 @@ class Collaboration:
         others=[f for f in run['findings'] if f['role']!='reviewer']
         run['findings']=others[:]
         try:
-            result=review(run['evidence'],others,flags(board,run))
+            result=review_role(state_for(run)['roles']['reviewer'],run['evidence'],others,flags(board,run))
             combine(run,'reviewer',result)
         except Exception:
             task_state(run,'reviewer','failed','交叉复核失败，可单独重试')
@@ -301,6 +325,7 @@ class Collaboration:
 
     @staticmethod
     def _prioritize(run,plan):
+        profiles=state_for(run)['roles']
         votes={}
         for f in run['findings']:
             for target in f['targets']:
@@ -308,10 +333,11 @@ class Collaboration:
                     votes.setdefault(target,set()).add(f['role'])
         ordered=sorted(plan.queue.values(),key=lambda item:(
             'reviewer' not in votes.get(item['task']['target'],set()),
-            not item['task']['ai_priority'],-len(votes.get(item['task']['target'],set())),
+            not item['task']['ai_priority'],
+            -sum(profiles[k]['priority'] for k in votes.get(item['task']['target'],set())),
             item['rank'],item['task']['target']))
         run['remaining']=len(ordered)
-        run['pending']=[dict(item['task'],requested_by=sorted(votes.get(item['task']['target'],{'network'})))
+        run['pending']=[dict(item['task'],requested_by=sorted(votes.get(item['task']['target'],{'commander'})))
                         for item in ordered[:6]]
         run['beyond_depth']=len(plan.beyond.difference(plan.used,plan.queue))
 
@@ -323,7 +349,7 @@ class Collaboration:
         run['current']=item
         for role in item['requested_by']:
             t=run['tasks'][role]
-            if t['status'] in ('finished','partial'):
+            if role!='commander' and t['status'] in ('finished','partial'):
                 t['prior']=t['status']
                 t['status']='awaiting'
         log(run,'commander','已分配关联查询 · '+item['target'])
@@ -373,31 +399,36 @@ class Collaboration:
                         if attempt.get('error') and attempt['target']==task['target']:
                             attempt.pop('error')
                             attempt['recovered']=True
-                    roles=list(SPECIALISTS)
+                    roles=participants(run)
                 elif role!='reviewer':
                     task_state(run,role,'running','单独重试本地分析')
                     roles=[role]
                 check()
                 if roles:
                     if role=='pivot':
-                        self._analyze(run,board,roles)
-                    elif role=='intel':
+                        self._analyze(run,board,roles,check)
+                    elif set(state_for(run)['roles'][role]['tools']) & {'intel','history'}:
                         board.enrich()
-                        records=board.snapshot()
+                        records=team_rows(state_for(run)['roles'],board.snapshot())
                         run['evidence']={k:v for k,v in run['evidence'].items() if v['provider'] not in ('intel','memory','knowledge')}
                         run['evidence'].update({k:v for k,v in records.items() if v['provider'] in ('intel','memory','knowledge')})
-                        combine(run,role,ANALYSTS[role](run['evidence'],flags(board,run)))
+                        combine(run,role,run_role(state_for(run)['roles'][role],run['evidence'],flags(board,run)))
                     else:
-                        combine(run,role,ANALYSTS[role](run['evidence'],flags(board,run)))
+                        combine(run,role,run_role(state_for(run)['roles'][role],run['evidence'],flags(board,run)))
                 run['advice']={k:v for k,v in run['advice'].items() if k=='commander'}
                 self._review(run,board,True)
                 end='retry'
+            elif run.get('local_snapshot'):
+                self._analyze(run,board,participants(run),check)
+                check()
+                self._review(run,board)
+                end='offline'
             else:
                 root=snap
                 if approval:
                     check()
                     try:
-                        advice=self.app.adviser.invoke(case,snap,'commander',approval)
+                        advice=self.app.adviser.invoke(case,snap,'commander',approval,team=run['configuration']['team']['id'])
                         run['advice']['commander']=advice
                         root=dict(snap,ai=dict(advice,structure_valid=True))
                         log(run,'commander','已校验模型建议，仅用于调整已有目标的优先级')
@@ -406,7 +437,7 @@ class Collaboration:
                         log(run,'commander','模型不可用或输出校验失败，继续本地规则调查')
                 plan=Plan(case,root,{'budget':run['budget'],'max_depth':run['max_depth'],'use_ai':run['assisted']})
                 check()
-                self._analyze(run,board,SPECIALISTS)
+                self._analyze(run,board,participants(run),check)
                 if run['max_reviews']==2:
                     check()
                     self._review(run,board)
@@ -422,7 +453,7 @@ class Collaboration:
                         break
                     check()
                     plan.record(child)
-                    self._analyze(run,board,SPECIALISTS)
+                    self._analyze(run,board,participants(run),check)
                     self._prioritize(run,plan)
                 if end!='error' and run['used']>=run['budget']:
                     end='budget'
@@ -437,7 +468,7 @@ class Collaboration:
             end=str(exc)
             run['status']='stopped'
         except Exception:
-            if retry and retry['role'] in SPECIALISTS:
+            if retry and retry['role'] in participants(run):
                 task_state(run,retry['role'],'failed','本地重试失败，可再次重试')
             run['status']='failed'
             end='failed'
@@ -467,10 +498,18 @@ def report(run):
            run['time_from'],run['time_to']),'','## 调查发现','']
     lines.extend(['本轮状态 · '+STATES[run['verdict']]+'。证据冲突 %d 项，补证事项 %d 项。' %
                   (len(run['conflicts']),len(run['gaps'])),''])
+    if 'configuration' in run:
+        config=run['configuration']
+        lines+=['团队 %s · v%d'%(markdown_text(config['team']['name']),config['team']['rev'])]
+        for k,p in config['roles'].items():
+            lines.append('- %s · 角色 v%d · %s · 配置 %s · %s' %
+                         (markdown_text(p['name']),p['rev'],markdown_text(p['model_label']),p['model_rev'] or '—',
+                          '已使用 AI 辅助' if k in run['advice'] else '本地分析'))
+        lines.append('')
     used=set()
     for f in run['findings']:
         used.update(f['support']+f['against'])
-        lines.append('- %s · %s · %s' % (ROLES[f['role']][0],STATES[f['status']],markdown_text(f['text'])))
+        lines.append('- %s · %s · %s' % (markdown_text(run['tasks'][f['role']]['name']),STATES[f['status']],markdown_text(f['text'])))
         lines.append('  - 支持 %s · 反对或例外 %s' % (', '.join(f['support']) or '无',', '.join(f['against']) or '无'))
         if f['next']:
             lines.append('  - '+markdown_text(f['next']))
@@ -488,7 +527,7 @@ def report(run):
                      (i,review_round['used'],len(review_round['codes'])))
     lines.extend('- '+markdown_text(g) for g in run['gaps'])
     for role,advice in run['advice'].items():
-        lines+=['','## 模型辅助 · '+ROLES[role][0]+'（需人工核对）','']
+        lines+=['','## 模型辅助 · '+markdown_text(run['tasks'][role]['name'])+'（需人工核对）','']
         for c in advice['claims']:
             lines.append('- '+markdown_text(c['conclusion'])+' · '+', '.join(c['support']+c['against']))
     lines+=['','本报告记录调查时的证据。关联记录不等于失陷，未发现证据不能证明安全。']

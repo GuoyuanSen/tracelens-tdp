@@ -75,6 +75,21 @@ def check_package(server, url):
                 if (run['status']!='finished' or len(run['tasks'])!=6 or run['used']>4
                         or not any(f['code']=='before_block' for f in run['findings'])):
                     raise RuntimeError('Packaged collaboration failed')
+                management=request('/api/management')
+                profile=request('/api/management/roles',{'base':'endpoint','name':'Offline test','model':'local'})
+                team=request('/api/management/teams',{'name':'Private test','groups':[['network'],[profile['id']]],
+                                                      'policy':'local'})
+                debug=request('/api/management/debug',{'id':profile['id']})
+                if not debug['current']['findings'] or 'standard' not in management['teams']:
+                    raise RuntimeError('Packaged profile preview failed')
+                run=request('/api/collab/start',{'case_id':case['id'],'snapshot_id':snap,
+                            'team':team['id'],'mode':'quick'})
+                until=time.monotonic()+15
+                while run['status']=='running' and time.monotonic()<until:
+                    time.sleep(.1)
+                    run=request('/api/collab/'+run['id'])
+                if run['status']!='finished' or run['tasks'][profile['id']]['depends']!=['network']:
+                    raise RuntimeError('Packaged team plan failed')
                 if request('/api/memory/overview', {})['cases'] < 2:
                     raise RuntimeError('Packaged memory index failed')
                 if not history or not history[0]['after_action']:

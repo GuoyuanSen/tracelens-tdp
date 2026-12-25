@@ -120,3 +120,17 @@ TRACELENS_TAXII_ROOTS='["https://taxii.example.org/api/"]'
 停止旧实例并备份工作区卷及部署配置，沿用原 Compose 项目名称和账号。更新源码与部署文件并执行 `docker compose up -d --build --wait`。首次打开工作区时自动增加协同调查与令牌授权表。没有额外消息队列、模型、数据库服务或对外端口要求。
 
 协同任务由启动它的服务进程负责。浏览器离开页面不会中止服务端任务。运维升级前请检查正在运行或暂停的调查，进程退出后不会自动重放未确认的请求。初始安装不向外部模型发送证据。启用 AI 后使用者仍需逐次预览和确认。原有 MCP 权限策略保留，新增协同启停工具需要重新明确授权。
+
+## 多模型允许列表
+
+v0.8.1 保留 `TEAM_AI_URL` 作为原有默认模型的基础地址。专用模型通过 `TEAM_AI_URLS` 逐项配置，`TEAM_AI_INTERNAL_URLS` 只用于标记已允许地址中的可信内网端点。未标记的接收方不能用于“仅内网模型”团队。默认列表为空，不自动连接第三方服务。
+
+```sh
+TEAM_AI_URL=https://gateway.example.com/v1
+TEAM_AI_URLS='["https://gateway.example.com/v1","https://inference.example.com/v1"]'
+TEAM_AI_INTERNAL_URLS='["https://inference.example.com/v1"]'
+```
+
+请在部署目录 `.env` 中替换为实际批准的地址。完整匹配 HTTPS 基础地址，包含路径和端口，不包含密钥、查询参数或 `/chat/completions`。更改后使用原 Compose 项目重建容器。各账号自行设置模型 ID 与密钥。模型配置、调用统计和角色版本按账号隔离，原权限及旧连接保留。服务端始终复核接收方，移出允许列表后旧绑定无法继续发送。
+
+升级前请停止旧实例，备份工作区卷与配置。恢复时保留项目名称和账号目录。模型测试需使用真实模式，每次核对预览后确认，测试可能消耗服务商额度。详见 [Agent 管理手册](management.md)。
