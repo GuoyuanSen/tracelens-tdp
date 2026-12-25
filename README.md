@@ -6,32 +6,48 @@ TraceLens 是面向 ThreatBook TDP 的独立调查工作台。可以先用内置
 
 > 本项目独立开发，未获得 ThreatBook 官方背书。ThreatBook 与 TDP 名称仅用于说明兼容目标。
 
-## 下载 v0.9.1
+## 下载 v0.9.2
 
 **桌面安装包已包含 Python 运行环境。** 安装后打开 TraceLens，工作台会在默认浏览器中启动。小窗口用于重新打开工作台或退出本地服务，使用时请保留该窗口。
 
 | 系统 | 安装步骤 | 下载 |
 | --- | --- | --- |
-| Windows x64 | 运行安装向导，从开始菜单打开 TraceLens | [下载 EXE](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.9.1/TraceLens-Windows-x64-v0.9.1-Setup.exe) |
-| macOS · Apple 芯片 | M 系列 Mac，打开 DMG 后将 TraceLens 拖入 Applications | [下载 DMG](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.9.1/TraceLens-macOS-arm64-v0.9.1.dmg) |
-| macOS · Intel | Intel Mac，打开 DMG 后将 TraceLens 拖入 Applications | [下载 DMG](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.9.1/TraceLens-macOS-x64-v0.9.1.dmg) |
+| Windows x64 | 运行安装向导，从开始菜单打开 TraceLens | [下载 EXE](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.9.2/TraceLens-Windows-x64-v0.9.2-Setup.exe) |
+| macOS · Apple 芯片 | M 系列 Mac，打开 DMG 后将 TraceLens 拖入 Applications | [下载 DMG](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.9.2/TraceLens-macOS-arm64-v0.9.2.dmg) |
+| macOS · Intel | Intel Mac，打开 DMG 后将 TraceLens 拖入 Applications | [下载 DMG](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.9.2/TraceLens-macOS-x64-v0.9.2.dmg) |
 
 在 Mac 的苹果菜单中打开“关于本机”，显示“芯片”时选择 Apple 芯片版，显示 Intel 处理器时选择 Intel 版。
 
 > **签名说明**　Windows 安装包未使用发行证书签名。macOS 应用采用临时签名，未经 Apple 公证。系统可能提示无法验证开发者或阻止启动。请按组织安全策略选择安装方式，如有需要可使用下面的 Local 源码包。
 
-[桌面构建源码](https://github.com/GuoyuanSen/tracelens-tdp/tree/v0.9.1/desktop) · [安装包构建工作流](https://github.com/GuoyuanSen/tracelens-tdp/actions/workflows/desktop.yml)
+[桌面构建源码](https://github.com/GuoyuanSen/tracelens-tdp/tree/v0.9.2/desktop) · [安装包构建工作流](https://github.com/GuoyuanSen/tracelens-tdp/actions/workflows/desktop.yml)
 
 ### 源码和私有部署
 
 | 版本 | 使用场景 | 运行要求 | 下载 |
 | --- | --- | --- | --- |
-| **Local 源码版** | 个人工作台、离线演练，免登录 | Python 3.9+，支持 macOS、Windows 和 Linux | [下载 Local ZIP](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.9.1/TraceLens-Local-v0.9.1.zip) |
-| **Team 私有部署版** | 可信内网小团队，按账号隔离配置和档案 | 管理员使用 Docker Compose 部署，成员通过 HTTPS 登录 | [下载 Team ZIP](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.9.1/TraceLens-Team-v0.9.1.zip) |
+| **Local 源码版** | 个人工作台、离线演练，免登录 | Python 3.9+，支持 macOS、Windows 和 Linux | [下载 Local ZIP](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.9.2/TraceLens-Local-v0.9.2.zip) |
+| **Team 私有部署版** | 可信内网小团队，按账号隔离配置和档案 | 管理员使用 Docker Compose 部署，成员通过 HTTPS 登录 | [下载 Team ZIP](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.9.2/TraceLens-Team-v0.9.2.zip) |
 
-[发布说明及 SHA-256 校验值](https://github.com/GuoyuanSen/tracelens-tdp/releases/tag/v0.9.1) · [本地版快速开始](#本地版快速开始) · [Team 部署指南](docs/deployment.md) · [演练手册](docs/demo-case.md)
+[发布说明及 SHA-256 校验值](https://github.com/GuoyuanSen/tracelens-tdp/releases/tag/v0.9.2) · [本地版快速开始](#本地版快速开始) · [Team 部署指南](docs/deployment.md) · [演练手册](docs/demo-case.md)
 
-从 [v0.9.0](https://github.com/GuoyuanSen/tracelens-tdp/releases/tag/v0.9.0) 升级时先停止旧实例并备份数据目录或 Team 卷，保留原目录和 Compose 项目名。现有连接保留为默认实例，已有 MCP 工具清单不会自动增加权限。Team 请同时更新应用、网关和 Compose 配置。
+从 [v0.9.1](https://github.com/GuoyuanSen/tracelens-tdp/releases/tag/v0.9.1) 升级时先停止旧实例并备份数据目录或 Team 卷，保留原目录和 Compose 项目名。现有连接保留为默认实例，已有 MCP 工具清单不会自动增加权限。Team 请同时更新应用、网关和 Compose 配置。
+
+## v0.9.2 · 剧本模板市场、流程统计与运营效率分析
+
+**第一次使用**　打开 **剧本中心 → 模板市场**，预览“异常外连调查”，点击“用 12 个案例评测”。确认依赖后安装独立草稿，校验并发布，再用合成案例运行。进入 **运营分析 → 节点分析**，点击“外连早于拦截？”查看各条分支的命中次数、耗时和关联执行。全过程可离线体验。
+
+![剧本模板市场，可按场景和数据源查找内置模板](docs/market-v0.9.2.png)
+
+- **模板复用**　20 个内置模板，支持搜索、收藏、流程预览、修订对比和更新。Local 支持个人模板。Team 成员可提交共享模板，由另一位协作管理员审核后发布。安装时重新映射成员和角色，不激活触发器，不覆盖旧副本。
+- **流程统计**　运营总览、剧本分析、节点分析、Agent 分析、团队效率、趋势与报表六个页面。支持 7、30、90 天及自定义区间，按日、周、月汇总，导出 Markdown 和 CSV。
+- **耗时热力图**　查看平均耗时、P50、P95、失败率、重试次数和分支命中率。并行时间不重复累加，人工办理、模型请求和系统执行分别统计。真实调查与演练分开查看。
+- **优化建议**　从瓶颈返回具体执行记录或协作任务，比较两个剧本版本的实际结果。效率试算只模拟时长变化。系统不会替你修改剧本。
+- **MCP**　新增 10 个只读工具，共 90 个，其中 83 个只读。旧工作区已有权限清单保持不变。
+
+![合成案例运行热力图，点击条件节点查看分支、P95 和关联执行](docs/operations-v0.9.2.png)
+
+[模板市场和统计口径](docs/operations.md) · [20 个模板与节点](docs/playbooks.md#模板与节点) · [Team 升级说明](docs/deployment.md#v092-升级与团队模板) · [MCP 运营工具](docs/mcp.md#模板与运营工具)
 
 ## v0.9.1 · 人工审批、团队任务分派与协作中心
 
@@ -43,7 +59,7 @@ TraceLens 是面向 ThreatBook TDP 的独立调查工作台。可以先用内置
 - **人工节点**　剧本新增任务分派、人工补证、人工审批、多人会签、超时升级和消息通知，共 7 组 35 种节点。通过后继续，退回后重新计票，驳回终止后续执行。逾期等待改派，不自动放行。
 - **断点恢复**　等待期间释放工作区，其他调查可以继续。重启后仍保留待办。恢复前复核证据、发布版本、配置和授权，已完成节点不会因办理任务而重跑。
 - **Team 分工**　部署端通过 `TEAM_REVIEW_ADMINS` 指定协作管理员，然后在“成员管理”中分组和配置角色。支持组内领取、改派、独立审批及按人数会签。成员使用各自账号，原始日志和凭据留在个人工作区。
-- **MCP**　共 80 个工具，新增的 8 个协作工具均只读。外部客户端不能审批、分派或启动含人工协作节点的剧本。
+- **MCP**　该版本新增的 8 个协作工具均只读。外部客户端不能审批、分派或启动含人工协作节点的剧本。
 
 [协作手册](docs/desk.md) · [Team 升级与成员设置](docs/deployment.md#v091-升级与协作管理) · [MCP 协作工具](docs/mcp.md#协作中心工具)
 
@@ -160,10 +176,10 @@ TraceLens 是面向 ThreatBook TDP 的独立调查工作台。可以先用内置
 
 ## MCP Server 与管理中心
 
-[完整接入手册](docs/mcp.md) · [80 个工具及参数](docs/mcp.md#可用工具) · [权限与数据边界](docs/mcp.md#数据权限与配额)
+[完整接入手册](docs/mcp.md) · [90 个工具及参数](docs/mcp.md#可用工具) · [权限与数据边界](docs/mcp.md#数据权限与配额)
 
 1. 打开 **MCP 管理 → 在线调试**。选择“每日简报”并运行演练，无需 TDP 凭据，调试档案与个人数据隔离。
-2. 准备接入客户端时启用 MCP。新工作区初始选择 73 个只读工具，另有 7 个会写入档案或改变调查状态的工具，需要额外授权。
+2. 准备接入客户端时启用 MCP。新工作区初始选择 83 个只读工具，另有 7 个会写入档案或改变调查状态的工具，需要额外授权。
 3. 为每个客户端创建单独的演练令牌。在 **接入配置** 复制 Codex 或 Claude 配置，按说明在客户端设置令牌。Local 使用 stdio，Team 使用 HTTPS Streamable HTTP 和独立的 Bearer 令牌。
 4. 从客户端查询安全态势、告警主机或历史复查。可以在 **调用审计** 查看执行情况，或在 **访问令牌** 撤销权限。
 
@@ -238,7 +254,7 @@ TraceLens 是面向 ThreatBook TDP 的独立调查工作台。可以先用内置
 也可以从标签检出这次发布的完整源码。
 
 ```bash
-git clone --branch v0.9.1 --depth 1 https://github.com/GuoyuanSen/tracelens-tdp.git
+git clone --branch v0.9.2 --depth 1 https://github.com/GuoyuanSen/tracelens-tdp.git
 cd tracelens-tdp
 python3 run.py
 ```
@@ -343,7 +359,7 @@ python3 scripts/package.py
 
 从完整源码目录运行打包脚本可在 `dist/` 生成 Local 和 Team 两份 ZIP。脚本使用固定文件清单，排除账号、个人配置和运行数据。
 
-测试覆盖独立审批、会签阈值、并发领取、超时改派、断点恢复、证据变更、权限隔离、剧本拓扑、分支、版本锁定、定时与值守触发、授权与失败重试、分项评分、旧任务有限回放、失败重试、匿名评审与模型对照、角色版本、团队阶段、独立模型与配额、字段权限、协同调查预算、单次 AI 授权、角色重试、跨进程暂停恢复、图谱路径、STIX 版本与撤销、TAXII 分页回滚、多实例隔离、导入和融合、缓存与出站控制、旧档案索引、身份冲突、失效与审核、MCP 权限与隔离、跨进程调查、定时复查、并发抢占、通知格式、每日简报、自主调查排序、预算、停止、档案隔离、签名、目标角色、归并边界、IP/域名查询、双向关联、数据覆盖、来源哈希、结构化 AI 输出、处置复查、历史档案兼容、并发存档、凭据隐藏与跨站防护。测试不连接真实 TDP 或模型服务。
+测试覆盖模板审核与安装隔离、修订更新、并行时间去重、分位数、演练隔离、独立审批、会签阈值、并发领取、超时改派、断点恢复、证据变更、权限隔离、剧本拓扑、分支、版本锁定、定时与值守触发、授权与失败重试、分项评分、旧任务有限回放、失败重试、匿名评审与模型对照、角色版本、团队阶段、独立模型与配额、字段权限、协同调查预算、单次 AI 授权、角色重试、跨进程暂停恢复、图谱路径、STIX 版本与撤销、TAXII 分页回滚、多实例隔离、导入和融合、缓存与出站控制、旧档案索引、身份冲突、失效与审核、MCP 权限与隔离、跨进程调查、定时复查、并发抢占、通知格式、每日简报、自主调查排序、预算、停止、档案隔离、签名、目标角色、归并边界、IP/域名查询、双向关联、数据覆盖、来源哈希、结构化 AI 输出、处置复查、历史档案兼容、并发存档、凭据隐藏与跨站防护。测试不连接真实 TDP 或模型服务。
 
 ```text
 tracelens/
@@ -361,10 +377,13 @@ tracelens/
   memory_index.py    SQLite 快照、实体与全文检索索引
   mcp_protocol.py    stdio 和 Streamable HTTP
   mcp_gateway.py     访问令牌、预算、审计与隔离演练
-  mcp_tools.py       80 个工具的参数定义与脱敏输出
+  mcp_tools.py       90 个工具的参数定义与脱敏输出
   watch.py           定时复查、增量对照和每日简报
   notify.py          按任务订阅的统计通知
   agent.py           证据排序、多步查询与停止控制
+  market.py          个人和团队模板、版本审核、依赖映射和草稿安装
+  operations.py      流程与协作指标、趋势、耗时分布和优化建议
+  opsclock.py        节点计时和重叠等待区间去重
   desk.py            任务分派、会签、成员权限、站内通知和协作审计
   handoffs.py        人工节点的持久化等待与断点恢复
   playbooks.py       剧本模板、连线校验与发布版本

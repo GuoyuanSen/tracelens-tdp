@@ -45,11 +45,14 @@ def check(command):
         items.append({'id':11,'method':'tools/call','params':{'name':'validate_playbook',
                       'arguments':{'playbook_id':'outbound'}}})
         items.append({'id':12,'method':'tools/call','params':{'name':'get_task_stats','arguments':{}}})
+        items.append({'id':13,'method':'tools/call','params':{'name':'get_playbook_template',
+                      'arguments':{'template_id':'weekly'}}})
+        items.append({'id':14,'method':'tools/call','params':{'name':'get_operations_overview','arguments':{}}})
         data = ''.join(json.dumps({'jsonrpc':'2.0', **item}) + '\n' for item in items)
         result = subprocess.run([*command, '--mcp', '--data-dir', directory], input=data.encode(),
                                 stdout=subprocess.PIPE, env=env, timeout=45, check=True)
         replies = [json.loads(line) for line in result.stdout.splitlines()]
-        if [r['id'] for r in replies] != [1,2,3,4,5,6,7,8,9,10,11,12]:
+        if [r['id'] for r in replies] != [1,2,3,4,5,6,7,8,9,10,11,12,13,14]:
             raise RuntimeError('Unexpected JSON-RPC framing')
         if {t['name'] for t in replies[1]['result']['tools']} != set(TOOLS):
             raise RuntimeError('Incomplete MCP catalog')
@@ -71,6 +74,8 @@ def check(command):
             raise RuntimeError('Invalid playbook')
         if replies[11]['result']['structuredContent']['total']!=0:
             raise RuntimeError('Unexpected human tasks')
+        if replies[12]['result']['structuredContent']['id']!='weekly' or replies[13]['result']['structuredContent']['total']:
+            raise RuntimeError('Template or analytics lookup failed')
         host = replies[2]['result']['structuredContent']
         if host['mode'] != 'demo' or not host['refs']:
             raise RuntimeError('Demo query failed')

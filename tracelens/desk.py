@@ -142,6 +142,8 @@ class Desk:
 
     @staticmethod
     def write(db,scope,j):
+        if j['status'] in RESULTS:
+            j['closed_ms']=time.time_ns()//1000000
         j['rev']+=1
         j['updated']=now()
         db.execute("""INSERT INTO desk.jobs VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id)
@@ -281,7 +283,7 @@ class Desk:
                label=node['label'],kind=kind,owner=self.actor,backup=backup,unit=unit,assignee=who,
                reviewers=signers,quorum=cfg.get('quorum',len(signers)),votes=[],shared=shared,
                independent=bool(cfg.get('independent')),authors=authors,priority=cfg.get('priority','normal'),
-               status='review' if signers else 'queued' if unit else 'working',created=stamp,round=1,
+               status='review' if signers else 'queued' if unit else 'working',opened_ms=time.time_ns()//1000000,created=stamp,round=1,
                rev=0,minutes=cfg.get('minutes',60),due=stamp+cfg.get('minutes',60)*60,reminded=False,
                evidence=evidence,expired=False,returned=False,rework=False,trial=run['dry'],
                basis=[dict(code=f['code'],title=FACTS.get(f['code'],'关联判断'),status=f['status'],support=f['support'][:10],against=f['against'][:10])
@@ -346,7 +348,7 @@ class Desk:
                 any(not self.eligible(p,j,x,'reviewer') for x in j['reviewers'])):
             raise AppError('成员权限已变化，请刷新任务。',409)
         if action=='take':
-            j.update(status='working',assignee=actor)
+            j.update(status='working',assignee=actor,picked_ms=time.time_ns()//1000000)
         elif action in ('move','replace'):
             if not self.lead(p,actor) and j['shared']:
                 denied()
@@ -357,6 +359,7 @@ class Desk:
                 j['shared']=j['shared'] or who!=j['owner']
                 if not self.eligible(p,j,who,'analyst') or (j['independent'] and who in j['reviewers']):
                     denied()
+                j.setdefault('picked_ms',time.time_ns()//1000000)
                 j.update(status='returned' if j['rework'] else 'working',assignee=who)
                 note=who+' · '+note
             else:

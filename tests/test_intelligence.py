@@ -278,4 +278,4 @@ class HubTests(unittest.TestCase):
                 self.assertNotIn(string,json.dumps(results))
             remote.assert_not_called()
             external.assert_not_called()
-        self.assertEqual(len(TOOLS),80)
+        self.assertEqual(len(TOOLS),90)

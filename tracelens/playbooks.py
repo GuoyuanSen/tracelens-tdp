@@ -32,7 +32,7 @@ FILTERS={'high':'高危记录','out':'出站活动','dns':'DNS 记录','process'
 PORTS={'if':{'yes':'是','no':'否','unknown':'证据不足'},
        'switch':{'supported':'有支持','suspicious':'可疑','conflicted':'冲突','insufficient':'不足'},
        'stop':{}}
-CONFIG={'if':{'test'},'filter':{'rule'},'agent':{'profile'},'ai':{'profile'},'team':{'team'},
+CONFIG={'brief':{'days'},'if':{'test'},'filter':{'rule'},'agent':{'profile'},'ai':{'profile'},'team':{'team'},
         'foreach':{'limit','profile'},'network':{'refresh'}}
 CONFIG.update({kind:{'minutes','priority','user','unit'} for kind in WORK})
 CONFIG.update(approve={'minutes','priority','user','independent'},
@@ -48,7 +48,17 @@ BOOK_TITLES=[
  ('exception','告警误报复核','maintenance','核对历史授权的时间与适用范围。'),
  ('conflict','威胁情报冲突复核','dispute','保留来源分歧和相反引用。'),
  ('remediation','处置后复查','partial','核对既有处置声明与后续复查结果。'),
- ('brief','安全运营每日简报','shared','汇总值守结果、影响范围与待核查项。')]
+ ('brief','安全运营每日简报','shared','汇总值守结果、影响范围与待核查项。'),
+ ('ransom','勒索软件事件调查','artifact','核实可疑文件、终端告警和外连线索，梳理受影响设备。'),
+ ('mail_impact','钓鱼邮件影响分析','business','对照已留存的邮件指标、解析和终端行为，核查影响范围。'),
+ ('mining','挖矿行为调查','outbound','从出站连接、进程、信誉和历史研判核实挖矿告警。'),
+ ('lateral','横向移动调查','internal','核对内网两端身份、进程和通信图谱。'),
+ ('dns_tunnel','DNS 隧道告警复核','timing','按已知 DNS 告警复核解析、终端和阻断证据。'),
+ ('egress','数据外传告警调查','partial','核查出站活动、关联设备和证据缺口。'),
+ ('ioc_batch','IOC 批量回溯','dispute','从当前快照提取指标，逐项匹配本地情报和历史记录。'),
+ ('host_followup','失陷主机复查','partial','对照处置记录、后续通信及终端状态，留存人工核查结论。'),
+ ('escalated_review','高危告警人工会审','artifact','团队分析后指派核查和审批，可在 Team 中配置独立审批人。'),
+ ('weekly','安全运营周报','shared','汇总截至快照日期的七天值守、剧本执行和协作情况。')]
 
 
 def ports(kind):
@@ -96,13 +106,27 @@ def template(key,title,sample,desc):
             'exception':('history','network','intel','knowledge'),
             'conflict':('intel','fusion','history','stix'),
             'remediation':('network','remediation','endpoint','gaps'),
-            'brief':('brief','team','impact','gaps')}
+            'brief':('brief','team','impact','gaps'),
+            'ransom':('files','endpoint','network','intel','impact','gaps'),
+            'mail_impact':('dns','endpoint','network','extract','foreach','impact'),
+            'mining':('network','endpoint','intel','history','extract','foreach','outgoing','impact','gaps'),
+            'lateral':('network','endpoint','graph','impact','history','gaps'),
+            'dns_tunnel':('dns','extract','foreach','endpoint','network','graph','gaps'),
+            'egress':('network','endpoint','intel','extract','foreach','outgoing','impact','gaps'),
+            'ioc_batch':('extract','batch','fusion','graph','gaps'),
+            'host_followup':('remediation','network','endpoint','history','gaps','supply','archive'),
+            'escalated_review':('incident','fusion','impact','escalate','assign','approve'),
+            'weekly':('week','gaps','archive')}
         tail=root
         for layer,kind in enumerate(recipes[key],1):
             item={'team':('team',{'team':'triage'}),'blocked':('filter',{'rule':'blocked'}),
+                  'incident':('team',{'team':'incident'}),'week':('brief',{'days':7}),
+                  'outgoing':('filter',{'rule':'out'}),'batch':('foreach',{'profile':'intel','limit':20}),
+                  'assign':('assign',{'priority':'high','minutes':30}),'approve':('approve',{'priority':'high','minutes':60}),
                   'files':('agent',{'profile':'files'}),'foreach':('foreach',{'profile':'intel','limit':5})}
             k,cfg=item.get(kind,(kind,{}))
-            tail=edge(tail,node(k,layer,**cfg))
+            tail=edge(tail,node(k,layer,label={'week':'七日运营汇总','assign':'核查高危告警证据',
+                'approve':'复核分析结论','supply':'补充主机复查意见'}.get(kind),**cfg))
         layer+=1
     for k in ('review','report','score','stop'):
         tail=edge(tail,node(k,layer))
@@ -153,7 +177,10 @@ def shape(book):
         if not isinstance(cfg,dict) or set(cfg)-CONFIG.get(n['type'],set()):
             raise AppError('节点含有未授权参数。')
         for k,v in cfg.items():
-            if k=='minutes':
+            if k=='days':
+                if type(v) is not int or v not in (1,7):
+                    raise AppError('仅支持当日或七日汇总。')
+            elif k=='minutes':
                 number(v,1,43200)
             elif k=='quorum':
                 number(v,1,16)
@@ -355,6 +382,8 @@ class Library:
                 item['version']=version
             item['history']=[dict(version=v,at=t) for v,t in db.execute(
                 'SELECT version,at FROM playbook_versions WHERE scope=? AND id=? ORDER BY version DESC',(scope,key))]
+            if hasattr(self.app,'market'):
+                item['installed']=bool(db.execute('SELECT 1 FROM template_copies WHERE scope=? AND book=?',(scope,key)).fetchone())
             return dict(item,book=json.loads(doc))
 
     def write(self,scope,body,publish=False):

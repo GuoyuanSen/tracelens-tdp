@@ -52,7 +52,7 @@ class PlaybookTests(unittest.TestCase):
 
     def test_templates_execute_offline_without_touching_archives(self):
         before=self.app.storage.list(self.scope)
-        self.assertEqual(len(TEMPLATES),10)
+        self.assertEqual(len(TEMPLATES),20)
         with patch.object(TDPClient,'logs') as query,patch('tracelens.adviser.request_json') as ai:
             for key,book in TEMPLATES.items():
                 with self.subTest(key=key):
@@ -65,7 +65,7 @@ class PlaybookTests(unittest.TestCase):
             ai.assert_not_called()
             query.assert_not_called()
         self.assertEqual(before,self.app.storage.list(self.scope))
-        self.assertEqual(len(self.app.evaluation.dashboard(self.scope)['runs']),10)
+        self.assertEqual(len(self.app.evaluation.dashboard(self.scope)['runs']),20)
         self.assertFalse(self.app.evaluation.trends(self.scope)['daily'])
 
     def test_three_valued_chronology(self):

@@ -17,6 +17,8 @@ from .models import Models
 from .evaluation import Evaluation
 from .desk import Desk
 from .workflow import Workflows
+from .market import Market
+from .operations import Operations
 from .exchange import Exchange
 from .graph import Graph
 from .telemetry import Telemetry
@@ -53,6 +55,9 @@ FILES = {'/': ('index.html', 'text/html; charset=utf-8'),
          '/mcp.css': ('mcp.css', 'text/css; charset=utf-8'),
          '/watch.js': ('watch.js', 'text/javascript; charset=utf-8'),
          '/watch.css': ('watch.css', 'text/css; charset=utf-8'),
+         '/market.js': ('market.js','text/javascript; charset=utf-8'),
+         '/operations.js': ('operations.js','text/javascript; charset=utf-8'),
+         '/operations.css': ('operations.css','text/css; charset=utf-8'),
          '/desk.js': ('desk.js','text/javascript; charset=utf-8'),
          '/desk.css': ('desk.css','text/css; charset=utf-8'),
          '/playbooks.js': ('playbooks.js', 'text/javascript; charset=utf-8'),
@@ -97,6 +102,8 @@ class Application:
         self.desk = Desk(self,account,team)
         self.workflows = Workflows(self)
         self.evaluation = Evaluation(self)
+        self.market = Market(self)
+        self.ops = Operations(self)
 
     def client(self):
         config = self.storage.config()
@@ -135,6 +142,10 @@ class Application:
                                           refs if refs is not None else relation['evidence'])
 
     def get(self, path):
+        if path=='/api/market':
+            return self.market.list(self.intel.scope())
+        if path=='/api/ops':
+            return self.ops.settings()
         if path=='/api/desk':
             return self.desk.dashboard(self.intel.scope())
         if path=='/api/playbooks':
@@ -209,6 +220,10 @@ class Application:
         raise AppError('资源不存在。', 404)
 
     def post(self, path, body):
+        if path.startswith('/api/market/'):
+            return self.market.dispatch(path.split('/')[-1],body)
+        if path=='/api/ops/query':
+            return self.ops.query(self.intel.check_scope(body),body)
         if path.startswith('/api/desk/'):
             return self.desk.dispatch(path.split('/')[-1],body)
         if path.startswith('/api/playbooks/'):

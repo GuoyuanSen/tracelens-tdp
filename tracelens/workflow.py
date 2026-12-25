@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 
-from . import replay
+from . import replay, opsclock
 from .desk import ACTIONS,HUMAN,NODES
 from .handoffs import Handoffs
 from .agent import snapshot_for
@@ -52,7 +52,7 @@ def dependencies(book,stop):
 def make_run(item,body,target,start,end,context,limit):
     book=item['book']
     now=int(time.time())
-    run={'id':uuid.uuid4().hex,'playbook':True,'book_id':item['id'],'book_name':book['name'],
+    run={'id':uuid.uuid4().hex,'playbook':True,'clock':opsclock.start(),'book_id':item['id'],'book_name':book['name'],
          'book_version':item['version'],'book':book,'mode':'playbook','trigger':context['trigger'],
          'target':target,'time_from':start,'time_to':end,'status':'running','started_at':now,'reason':'',
          'case_id':context.get('cid'),'snapshot_id':context.get('sid'),'dry':context['dry'],
@@ -91,6 +91,11 @@ def markdown(run):
                              markdown_text(e['actor']),ACTIONS[e['action']],markdown_text(e['note']),', '.join(e['refs'])))
         for todo in output['detail'].get('todo',[]):
             lines.append('- 补证 · '+markdown_text(todo))
+        if 'weekly' in output['detail']:
+            overview=output['detail']['weekly']
+            lines+=['','## 七日运营摘要','',output['summary'],
+                    '- 结束剧本 %d 次 · 完成 %d 次 · 失败 %d 次'%(overview['ended'],overview['finished'],overview['failed']),
+                    '- 人工任务 %d 项 · 超时 %d 项 · 退回 %d 项'%(overview['tasks'],overview['expired'],overview['returned'])]
     for key,adv in run['advice'].items():
         lines+=['','## 辅助分析 · '+key+'（需人工核实）']
         lines.extend('- '+markdown_text(c['conclusion']) for c in adv['claims'])
@@ -210,6 +215,7 @@ class Workflows(Handoffs):
                 prior=None
                 if retry:
                     prior=self.app.collab.get(scope,key,db)
+                    opsclock.checkpoint(run,'retry')
                     if prior['status']!='failed' or prior['ended_at']!=run['last_end']:
                         raise AppError('此执行已变化，请刷新后重试。',409)
                     db.execute("UPDATE collaborations SET doc=?,command='' WHERE id=?",(json.dumps(run),key))
@@ -246,6 +252,7 @@ class Workflows(Handoffs):
                 if cmd=='stop':
                     r.update(status='stopped',reason='已停止，保留已完成节点。')
                 r['quality']=measure(r,cache['context'].get('gold'))
+            opsclock.checkpoint(r,phase)
             replay.record(db,r,phase,prior)
             db.execute('UPDATE collaborations SET doc=? WHERE id=?',(json.dumps(r,ensure_ascii=False),r['id']))
             db.execute('UPDATE playbook_runs SET cache=? WHERE id=?',(replay.pack(cache),r['id']))
@@ -426,6 +433,10 @@ class Workflows(Handoffs):
         return dict(packet=packet,branch='next',detail={'assisted':isinstance(result,dict)},inputs=len(inputs),
                     summary='模型建议已附加，需人工核实' if isinstance(result,dict) else '未调用或未取得模型结果，继续本地分析')
 
+    def _local_step(self,r,scope,node,parents,cache):
+        with opsclock.timed(r,node['id']):
+            return dispatch(self.app,scope,node,parents,cache['records'],cache['bindings'],r['coverage'],cache['context'])
+
     def _worker(self,scope,r,cache,authorize):
         check=lambda:self._check(scope,r,cache,authorize)
         book=r['book']
@@ -472,12 +483,13 @@ class Workflows(Handoffs):
                     check()
                     failed=k
                     if nodes[k]['config'].get('refresh'):
-                        self._refresh(scope,r,cache,k)
+                        with opsclock.timed(r,k):
+                            self._refresh(scope,r,cache,k)
                     if nodes[k]['type']=='ai':
-                        results[k]=self._ai(scope,r,nodes[k],parents,cache,check)
+                        with opsclock.timed(r,k,model=True):
+                            results[k]=self._ai(scope,r,nodes[k],parents,cache,check)
                 with ThreadPoolExecutor(max_workers=min(4,len(active)),thread_name_prefix='playbook') as pool:
-                    work={pool.submit(dispatch,self.app,scope,nodes[k],parents,cache['records'],
-                                      cache['bindings'],r['coverage'],cache['context']):k
+                    work={pool.submit(self._local_step,r,scope,nodes[k],parents,cache):k
                           for k,parents in active.items() if k not in results}
                     errors=set()
                     for job in as_completed(work):
@@ -488,6 +500,7 @@ class Workflows(Handoffs):
                             errors.add(k)
                 for k in active:
                     if k in errors:
+                        task_state(r,k,'failed','节点分析失败，请核对输入与覆盖。')
                         continue
                     out=results[k]
                     packet=out.pop('packet')
@@ -633,7 +646,6 @@ class Workflows(Handoffs):
         versions=body.get('versions')
         if not isinstance(versions,list) or len(versions)!=2 or versions[0]==versions[1]:
             raise AppError('请选择两个不同的版本。')
-        cases=self.app.evaluation.cases(scope)[:12]
         arms=[]
         for version in versions:
             item=self.library.read(scope,body.get('id'),version)
@@ -644,33 +656,37 @@ class Workflows(Handoffs):
             deps=bindings(book,self.app)
             if item.get('binding',fingerprint(deps))!=fingerprint(deps):
                 raise AppError('角色配置与发布时不一致，不能公平对比。',409)
-            scores=[]
-            for meta in cases:
-                gold=self.app.evaluation.case(scope,meta['id'])
-                rows=gold['evidence']
-                ctx=dict(dry=True,gold=gold,end=0)
-                incoming,_=dependencies(book,'')
-                nodes={n['id']:n for n in book['nodes']}
-                taken={}
-                facts=[]
-                for layer in plan['levels']:
-                    for k in layer:
-                        live=[taken[e['source']]['packet'] for e in incoming[k] if e['source'] in taken
-                              and taken[e['source']]['branch']==e['port']]
-                        if incoming[k] and not live:
-                            continue
-                        if nodes[k]['type']=='ai':
-                            taken[k]=dict(packet=collect_inputs(live),branch='next')
-                        else:
-                            taken[k]=dispatch(self.app,scope,nodes[k],live,rows,deps,gold['flags'],ctx)
-                        for f in taken[k]['packet']['facts']:
-                            if f not in facts:
-                                facts.append(f)
-                q=measure(dict(findings=facts,evidence=rows),gold)
-                scores.append(dict(case=meta['title'],score=q['score'],facts=q['fact_rate'],forbidden=q['forbidden'],
-                                   nodes=len(taken),gaps=sum(f['status']=='insufficient' for f in facts)))
-            arms.append(dict(version=version,items=scores))
+            arms.append(dict(version=version,items=self.benchmark(scope,book,plan,deps)))
         return {'arms':arms}
+
+    def benchmark(self,scope,book,plan,deps):
+        cases=self.app.evaluation.cases(scope)[:12]
+        scores=[]
+        for meta in cases:
+            gold=self.app.evaluation.case(scope,meta['id'])
+            rows=gold['evidence']
+            ctx=dict(dry=True,gold=gold,end=0)
+            incoming,_=dependencies(book,'')
+            nodes={n['id']:n for n in book['nodes']}
+            taken={}
+            facts=[]
+            for layer in plan['levels']:
+                for k in layer:
+                    live=[taken[e['source']]['packet'] for e in incoming[k] if e['source'] in taken
+                          and taken[e['source']]['branch']==e['port']]
+                    if incoming[k] and not live:
+                        continue
+                    if nodes[k]['type']=='ai':
+                        taken[k]=dict(packet=collect_inputs(live),branch='next')
+                    else:
+                        taken[k]=dispatch(self.app,scope,nodes[k],live,rows,deps,gold['flags'],ctx)
+                    for f in taken[k]['packet']['facts']:
+                        if f not in facts:
+                            facts.append(f)
+            q=measure(dict(findings=facts,evidence=rows),gold)
+            scores.append(dict(case=meta['title'],score=q['score'],facts=q['fact_rate'],forbidden=q['forbidden'],
+                               nodes=len(taken),gaps=sum(f['status']=='insufficient' for f in facts)))
+        return scores
 
     def dispatch(self,action,body):
         scope=self.app.intel.check_scope(body)

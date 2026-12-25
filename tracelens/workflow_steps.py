@@ -135,6 +135,14 @@ def dispatch(app,scope,node,inputs,records,bindings,flags,context):
     reason=''
     result={}
     added=[]
+    contributors=[]
+
+    def attribute(profile,findings):
+        refs={k for f in findings for k in f['support']+f['against']}
+        contributors.append(dict(id=profile['id'],base=profile['base'],revision=profile['rev'],
+                      name=profile['name'],calls=1,refs=len(refs),facts=len(findings),
+                      gaps=sum(f['status']=='insufficient' for f in findings)))
+        return findings
 
     def include(keys):
         packet['refs']=list(dict.fromkeys(packet['refs']+list(keys)))
@@ -168,7 +176,7 @@ def dispatch(app,scope,node,inputs,records,bindings,flags,context):
     elif kind=='agent':
         p=bindings[n]
         include(role_rows(p,pool))
-        added=run_role(p,pool,flags)
+        added=attribute(p,run_role(p,pool,flags))
         reason=p['name']+' · v'+str(p['rev'])
     elif kind=='team':
         plan=bindings[n]
@@ -180,8 +188,9 @@ def dispatch(app,scope,node,inputs,records,bindings,flags,context):
                 data=role_rows(p,rows)
                 if (p['condition']=='matched' and not data) or (p['condition']=='risk' and not any(high(r) or r.get('verdict')=='suspicious' for r in data.values())):
                     continue
-                added.extend(run_role(p,rows,flags))
-        added.extend(review_role(plan['roles']['reviewer'],rows,added,flags))
+                added.extend(attribute(p,run_role(p,rows,flags)))
+        reviewer=plan['roles']['reviewer']
+        added.extend(attribute(reviewer,review_role(reviewer,rows,added,flags)))
         reason=plan['team']['name']+' · %d 个执行阶段'%len(plan['team']['groups'])
     elif kind=='if':
         branch,refs,reason=condition(cfg['test'],current, facts,flags,context.get('comparison'))
@@ -217,7 +226,7 @@ def dispatch(app,scope,node,inputs,records,bindings,flags,context):
                 groups[value][k]=r
         items=[]
         for v in packet['indicators'][:cfg['limit']]:
-            matched=run_role(p,groups[v],flags)
+            matched=attribute(p,run_role(p,groups[v],flags))
             items.append({'indicator':v,'findings':len(matched)})
             added.extend(matched)
         result={'items':items,'truncated':len(packet['indicators'])>len(items)}
@@ -254,6 +263,14 @@ def dispatch(app,scope,node,inputs,records,bindings,flags,context):
         else:
             reason='当前快照没有处置前后对照'
             added=[gap('incomplete',reason,'先记录人工处置并运行后续复查。')]
+    elif kind=='brief' and cfg.get('days',1)>1:
+        days=cfg['days']
+        reason='试跑不读取真实运营数据'
+        if not context['dry']:
+            briefs=[app.watch.brief(day_key(context['end']-i*86400),scope) for i in range(days)]
+            result={k:sum(b[k] for b in briefs) for k in ('runs','attention','new','changed','high','failed','partial')}
+            result['weekly']=app.ops.week(scope,days,context['end'])
+            reason='%d 天值守 %d 次，需跟进 %d 次'%(days,result['runs'],result['attention'])
     elif kind=='brief':
         brief=app.watch.brief(day_key(context['end']),scope) if not context['dry'] else {}
         result={k:brief[k] for k in ('runs','attention','new','changed','high','failed','partial') if k in brief}
@@ -300,4 +317,4 @@ def dispatch(app,scope,node,inputs,records,bindings,flags,context):
             packet['facts'].append(item)
     if kind in ('if','switch'):
         reason=ports(kind)[branch]+' · '+reason
-    return dict(packet=packet,branch=branch,detail=result,summary=reason,inputs=len(inputs))
+    return dict(packet=packet,branch=branch,detail=result,summary=reason,inputs=len(inputs),contributors=contributors)

@@ -246,6 +246,10 @@ class Gateway:
         args = body.get('arguments')
         if args is None:
             args = {}
+            if name=='get_playbook_template':
+                args={'template_id':'outbound'}
+            if name=='get_node_metrics':
+                args={'playbook_id':'outbound'}
             if name in ('get_playbook','validate_playbook','run_playbook'):
                 args={'playbook_id':'outbound'}
                 if name=='run_playbook':

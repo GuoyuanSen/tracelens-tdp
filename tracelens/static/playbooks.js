@@ -27,7 +27,7 @@ function cards(data,builtins){
   const books=data.books.filter(b=>b.builtin===builtins);
   const images=['globe','monitor','cases','search','sources','agent','clock','intel','shield','watch'];
   return `<div class="pb-cards">${books.map((b,i)=>`<section class="panel pb-card">
-    <div class="actions"><span class="mg-symbol mg-${['mint','blue','violet','amber'][i%4]}">${icon(b.builtin?images[i]:'playbooks')}</span>
+    <div class="actions"><span class="mg-symbol mg-${['mint','blue','violet','amber'][i%4]}">${icon(b.builtin?images[i%images.length]:'playbooks')}</span>
     <h2>${esc(b.name)}</h2>${badge(b.builtin?'内置':b.enabled?'已启用':'草稿 / 停用',b.enabled&&!b.builtin?'green':'outline')}</div>
     <p class="subtitle">${esc(b.description||'草稿 r'+b.revision+' · '+(b.version?'已发布 v'+b.version:'尚未发布')+' · '+stamp(b.updated))}</p>
     <div class="actions">
@@ -36,8 +36,10 @@ function cards(data,builtins){
       ${btn('copy','复制',b.id)}
       ${b.version&&!b.builtin?btn('toggle',b.enabled?'停用':'启用',b.id):''}
       ${!b.builtin&&b.version?btn('history','版本',b.id):''}
+      ${b.version?`<a class="button small" href="#ops/nodes/${b.id}/${b.version}">运行分析</a>`:''}
+      ${!b.builtin&&b.version?`<a class="button small" href="#market/new/${b.id}">存为模板</a>`:''}
     </div></section>`).join('')}</div>${!books.length?`<div class="panel empty"><h2>创建第一个调查剧本</h2><p>可以先从异常外连模板试跑，再根据调查需求调整条件。</p>
-    <div class="actions"><a href="#playbooks/templates" class="button primary">浏览 10 个模板</a>${btn('import','导入 JSON')}</div></div>`:''}`;
+    <div class="actions"><a href="#playbooks/templates" class="button primary">浏览 20 个模板</a>${btn('import','导入 JSON')}</div></div>`:''}`;
 }
 function historyRows(items){
   return `<section class="panel"><div class="panel-header"><h2>执行记录</h2><small>当前平台最近 50 次</small></div>
@@ -103,6 +105,7 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
     const incoming=book.edges.filter(e=>e.target===key);
     const names=Object.fromEntries(book.nodes.map(n=>[n.id,n.label]));
     const extra=Object.hasOwn(meta.groups['人工协作'],type)?humanFields(meta.desk,type,cfg):type==='if'?pick('test','判断条件',meta.checks,cfg.test):
+      type==='brief'?pick('days','汇总周期',{1:'当日',7:'七日运营汇总'},cfg.days||1):
       type==='filter'?pick('rule','保留以下记录',meta.filters,cfg.rule):
       type==='network'?`<label class="check"><input name="refresh" type="checkbox" ${cfg.refresh?'checked':''}>运行时刷新当前对象</label>
         <small>默认读取快照。刷新前须确认，试跑不出站。</small>`:
@@ -133,7 +136,7 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
           if(node.config.quorum>node.config.reviewers.length)delete node.config.quorum;
         }else if(f.name==='quorum'){
           if(!f.value)delete node.config.quorum;else node.config.quorum=Number(f.value);
-        }else node.config[f.name]=f.type==='checkbox'?f.checked:f.type==='number'?Number(f.value):f.value;
+        }else node.config[f.name]=f.type==='checkbox'?f.checked:f.type==='number'||f.name==='days'?Number(f.value):f.value;
       });
     };
   }
@@ -143,7 +146,7 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
       doc={id:null,revision:0,version:0,builtin:false,history:[]};
       book.name=(book.name+' · 副本').slice(0,64);
     }
-    if(item.builtin)layout(book);
+    if(item.builtin||item.installed&&item.revision===1)layout(book);
     $('main').innerHTML=`<div class="pb-header"><div class="actions"><a href="#playbooks" class="button small">← 剧本中心</a>
       <input id="pb-title" maxlength="64" value="${esc(book.name)}" aria-label="剧本名称"><small id="pb-dirty">${doc.id?'草稿 r'+doc.revision:'未保存草稿'}</small></div>
       <div class="actions">${btn('undo','撤销') }${btn('redo','重做') }${btn('settings','设置') }${btn('export','导出')}
@@ -174,6 +177,7 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
         ${active(r)?(r.status==='running'?btn('pause','暂停'):r.status==='paused'?btn('resume','继续'):'')+btn('stop','停止','','small stop'):
          `${canRetry?btn('retry','从失败节点重试'):''}<a class="button small" href="#evaluation/replay/${r.id}">任务回放</a>
          <a class="button small" href="#evaluation/review/${r.id}">评估详情</a>`}
+        ${r.book_version?`<a class="button small" href="#ops/nodes/${r.book_id}/${r.book_version}">运行分析</a>`:''}
         ${btn('report','导出报告','','primary')}</div></div>
       ${r.status==='waiting_human'?`<div class="callout warning actions">进度已保存，工作区可运行其他调查。${Object.entries(r.human_tasks).map(([k,key])=>`<a class="button small primary" href="#desk/task/${key}">${esc(r.tasks[k].name)} ↗</a>`).join('')}</div>`:''}
       <div class="panel pb-stats"><strong class="ip">${esc(r.target)}</strong><span>${source[r.trigger]}</span>
@@ -239,7 +243,7 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
     const tab=Object.hasOwn(tabs,page)?page:meta.books.some(b=>!b.builtin)?'library':'templates';
     $('main').innerHTML=`<div class="page-heading"><div><h1>剧本中心</h1>
       <p class="subtitle">${esc(meta.scope.startsWith('demo:')?'合成演练':meta.scope.startsWith('local:')?'本机离线库':meta.scope)} · 以证据条件驱动调查，按版本留存结果</p></div>
-      <div class="actions"><a href="#playbooks/review" class="button">人工复核模板</a>${btn('import','导入 JSON','','')}<a href="#playbooks/new" class="button primary">＋ 新建剧本</a></div></div>
+      <div class="actions"><a href="#market" class="button primary">模板市场 ↗</a><a href="#playbooks/review" class="button">人工复核模板</a>${btn('import','导入 JSON','','')}<a href="#playbooks/new" class="button primary">＋ 新建剧本</a></div></div>
       <div class="tabs mg-tabs">${Object.entries(tabs).map(([k,label])=>`<a class="tab ${tab===k?'active':''}" href="#playbooks/${k}">${label}</a>`).join('')}</div>
       ${caseArg?`<div class="callout actions">已选择调查快照，选择一个已发布剧本。${btn('case-start','选择剧本','','primary')}</div>`:''}
       ${tab==='runs'?historyRows(data.runs):tab==='triggers'?triggers(data):cards(data,tab==='templates')}`;

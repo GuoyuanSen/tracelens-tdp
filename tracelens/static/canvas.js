@@ -119,11 +119,13 @@ export function createCanvas(book,meta,edit,select,changed,toast,run=null){
     for(const n of book.nodes){
       const el=document.createElement('div');
       el.className='pb-node '+(selected===n.id?'picked ':'')+(run?.tasks[n.id]?.status||'');
+      const stat=meta.heat?.[n.id];
+      if(stat)el.classList.add('op-'+stat.heat);
       el.dataset.node=n.id;position(el,n);
       const cfg=n.config, label=cfg.profile?meta.roles[cfg.profile]:cfg.team?meta.teams[cfg.team]:titles[n.type];
       const outputs=Object.entries(meta.ports[n.type]);
       el.innerHTML=`<button class="pb-node-title" type="button" aria-pressed="${selected===n.id}">${glyph(n.type)}<span>
-        <b>${esc(n.label)}</b>${height(n)>45?`<small>${esc(run?.outputs[n.id]?.summary||label||n.type)}</small>`:''}</span></button>
+        <b>${esc(n.label)}</b>${height(n)>45?`<small>${esc(stat?.caption||run?.outputs[n.id]?.summary||label||n.type)}</small>`:''}</span></button>
         ${n.type==='start'?'':'<span class="pb-input"></span>'}
         ${outputs.map(([k,v])=>`<button class="pb-pin" type="button" data-port="${k}" aria-label="从 ${esc(n.label)} 连接 · ${v}" title="${v}" ${edit?'':'disabled'}></button>`).join('')}`;
       el.querySelectorAll('.pb-pin').forEach((pin,i)=>pin.style.left=100*(i+1)/(outputs.length+1)+'%');

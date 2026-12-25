@@ -3,7 +3,7 @@ import json
 import threading
 import time
 
-from . import replay
+from . import replay, opsclock
 from .agent import snapshot_for
 from .collaboration import Halt, task_state, summary
 from .desk import LIVE, now, scope_key
@@ -122,6 +122,7 @@ class Handoffs:
                 packet=cache['packets'][k]
                 packet.setdefault('human',[]).append(decision)
                 packet['backup']=None
+                opsclock.human(r,k,j)
                 records=desk.records(db,scope,j['id'])
                 r['outputs'][k]=dict(inputs=1,detail=dict(decision=decision,history=records),
                                      branch='end' if failure else 'next',count=len(packet['refs']),refs=packet['refs'][:40])
@@ -130,7 +131,12 @@ class Handoffs:
                 task_state(r,k,'finished' if j['status']!='cancelled' else 'skipped',message)
             db.execute('DELETE FROM human_waits WHERE run=?',(key,))
             r.pop('human_tasks',None)
+            clock=r.get('clock')
+            if clock:
+                resume=opsclock.ms()
+                opsclock.span(clock,'idle',clock.pop('latest_job',resume),resume)
             if failure:
+                opsclock.checkpoint(r,'final')
                 r.update(status='stopped',reason=failure,ended_at=now())
                 for t in r['tasks'].values():
                     if t['status'] in ('waiting','awaiting','running'):

@@ -102,7 +102,7 @@ def check_package(server, url):
                 if run['status']!='finished' or run['tasks'][profile['id']]['depends']!=['network']:
                     raise RuntimeError('Packaged team plan failed')
                 catalog=request('/api/playbooks')
-                if len(catalog['books'])!=10:
+                if len(catalog['books'])!=20:
                     raise RuntimeError('Missing playbook templates')
                 params={'scope':catalog['scope'],'id':'outbound','sample':'timing'}
                 flow=request('/api/playbooks/start',params)
@@ -128,6 +128,12 @@ def check_package(server, url):
                     request('/api/desk/act',dict(scope=scope,id=task['id'],revision=task['rev'],action=action,
                                                  note='Offline fixture',refs=['D001']))
                     flow=request('/api/playbooks/run',dict(scope=scope,run_id=flow['id']))
+                market=request('/api/market')
+                template=next(x for x in market['items'] if x['id']=='weekly')
+                draft=request('/api/market/install',dict(scope=scope,id='weekly',version=1,digest=template['digest']))
+                ops=request('/api/ops/query',dict(scope=scope,trial=True))
+                if draft['enabled'] or not ops['nodes'] or ops['summary']['finished']<2:
+                    raise RuntimeError('Packaged templates or operational metrics failed')
                 if request('/api/memory/overview', {})['cases'] < 2:
                     raise RuntimeError('Packaged memory index failed')
                 if not history or not history[0]['after_action']:

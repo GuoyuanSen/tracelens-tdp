@@ -70,6 +70,20 @@ MANAGEMENT_TOOLS={
 }
 RUN = {'run_id':IDENT}
 PLAY = {'playbook_id':PROFILE_ID,'version':{'type':'integer','minimum':1,'maximum':1000000}}
+OPS_ARGS={'days':{'type':'integer','minimum':1,'maximum':365},**LIMIT}
+OPS_TOOLS={
+    'list_playbook_templates':('列出当前可用的剧本模板代号和来源',LIMIT,[]),
+    'get_playbook_template':('读取模板节点类型、依赖及权限摘要',{'template_id':PROFILE_ID},['template_id']),
+    'list_installed_templates':('查看已安装模板版本，不返回工作区草稿',LIMIT,[]),
+    'get_operations_overview':('汇总当前平台剧本完成情况和耗时',OPS_ARGS,[]),
+    'get_playbook_metrics':('按剧本版本统计执行、失败和重试',OPS_ARGS,[]),
+    'get_node_metrics':('查询指定剧本的节点耗时分位数与失败率',{**OPS_ARGS,**PLAY},['playbook_id']),
+    'get_role_contributions':('汇总流程中分析角色的证据贡献与模型用量',OPS_ARGS,[]),
+    'get_workflow_efficiency':('查看流程关联任务的响应和逾期统计',OPS_ARGS,[]),
+    'get_operations_trends':('读取按日、周或月聚合的趋势',
+        {**OPS_ARGS,'grain':{'type':'string','enum':['day','week','month']}},[]),
+    'get_workflow_bottlenecks':('查看流程改进建议类别及关联数量',OPS_ARGS,[]),
+}
 DESK_TOOLS={
     'list_my_tasks':('当前账号可以办理的协作待办',LIMIT,[]),
     'list_review_queue':('当前账号可以审批的任务',LIMIT,[]),
@@ -152,6 +166,7 @@ TOOLS = {
     **EVALUATION_TOOLS,
     **PLAYBOOK_TOOLS,
     **DESK_TOOLS,
+    **OPS_TOOLS,
 }
 
 
@@ -693,9 +708,48 @@ class ToolCall:
         return self.paged([dict(pick(j,'id','kind','status','priority','due','round','quorum','trial'),
                            votes=len(j['votes'])) for j in tasks if filters[name](j)])
 
+    def _operations(self,name,args,scope):
+        if name in ('list_playbook_templates','get_playbook_template','list_installed_templates'):
+            data=self.app.market.list(scope)
+            if name=='list_installed_templates':
+                return self.paged([pick(i,'id','version','at') for i in data['installed']])
+            cards=[pick(x,'id','source','version','nodes','edges','category','permissions','dependencies','kinds')
+                   for x in data['items']]
+            if name=='get_playbook_template':
+                for card in cards:
+                    if card['id']==args['template_id']:
+                        return card
+                raise AppError('模板不可用。',404)
+            return self.paged(cards)
+        query=dict(days=args.get('days',30),grain=args.get('grain','day'),trial=scope==DEMO_SOURCE)
+        if name=='get_node_metrics':
+            query.update(book=args['playbook_id'],version=args.get('version'))
+        data=self.app.ops.query(scope,query,hours=self.policy['hours'])
+        common=pick(data,'limited','trial','start','end','grain')
+        if name=='get_operations_overview':
+            return dict(common,**data['summary'])
+        if name=='get_workflow_efficiency':
+            return dict(common,**data['jobs'])
+        if name=='get_operations_trends':
+            rows=data['trends']
+        elif name=='get_playbook_metrics':
+            rows=[{k:v for k,v in item.items() if k!='name'} for item in data['books']]
+        elif name=='get_node_metrics':
+            rows=[pick(n,'kind','visits','failed','retries','samples','mean','p50','p95','heat','failure_rate')
+                  for n in data['nodes']]
+            if data['books']:
+                common['version']=data['books'][0]['version']
+        elif name=='get_role_contributions':
+            rows=[pick(a,'base','revision','calls','facts','refs','gaps','requests','ms','tokens') for a in data['agents']]
+        else:
+            rows=[dict(code=x['code'],runs=len(x['runs']),tasks=len(x['tasks'])) for x in data['suggestions']]
+        return dict(common,**self.paged(rows))
+
     def _invoke(self, name, args):
         start = self.now - args.get('hours', min(self.policy['hours'], 24))*3600
         source = self.principal['source']
+        if name in OPS_TOOLS:
+            return self._operations(name,args,source)
         if name in DESK_TOOLS:
             return self._desk(name,args,source)
         if name in PLAYBOOK_TOOLS:

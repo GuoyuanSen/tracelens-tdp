@@ -1,3 +1,5 @@
+import {createMarket} from './market.js';
+import {createOperations} from './operations.js';
 import {createDesk} from './desk.js';
 import {createPlaybookUI} from './playbooks.js';
 import {createEvaluationUI} from './evaluation.js';
@@ -20,6 +22,8 @@ const statuses = {investigating:'调查中', monitoring:'持续观察', closed:'
 const directions = {in:'外部攻击', out:'失陷破坏', lateral:'内网渗透'};
 const severities = ['信息','低危','中危','高危','严重'];
 let toastTimer,agentTimer;
+const market=createMarket({state,api,modal,closeModal,toast,route});
+const ops=createOperations({state,api,modal,toast,route});
 const desk=createDesk({state,api,modal,closeModal,toast,route});
 const playbooks=createPlaybookUI({state,api,modal,closeModal,toast,route});
 const evaluation=createEvaluationUI({api,state,modal,closeModal,toast,route});
@@ -71,6 +75,8 @@ function heading(eyebrow,title,subtitle,buttons='') {
 function modal(title,body,footer='') {$('#dialog').classList.remove('evidence-drawer');$ ('#dialog-content').innerHTML=`<div class="dialog-header"><h2 id="dialog-title">${esc(title)}</h2><button class="close-button" data-action="close" aria-label="关闭">×</button></div><div class="dialog-body">${body}</div>${footer?`<div class="dialog-footer">${footer}</div>`:''}`;if(!$('#dialog').open)$('#dialog').showModal();const field=$('input:not([type=checkbox])',$('#dialog'));if(field)field.focus();}
 function closeModal() {$('#dialog').close();}
 async function route() {
+  market.destroy();
+  ops.destroy();
   desk.destroy();
   playbooks.destroy();
   evaluation.destroy();
@@ -84,8 +90,8 @@ async function route() {
   const version=++state.routeVersion;
   clearTimeout(agentTimer);
   const [page,id,tab,snapshotId]=location.hash.replace('#','').split('/');
-  document.querySelectorAll('[data-nav]').forEach(el=>el.classList.toggle('active',el.dataset.nav===(page==='agent'?'collab':page==='case'?'cases':page==='graph'?'fusion':page||'overview')));
-  const label=({overview:'调查总览',fusion:'证据关联',graph:'关系图谱',exchange:'情报交换',intel:'情报中心',sources:'数据源中心',desk:'协作中心',playbooks:'剧本中心',evaluation:'评估中心',management:'Agent 管理',collab:'协同调查',agent:'自主调查',watch:'值守中心',mcp:'MCP 管理',cases:'调查档案',case:'调查详情',settings:'连接设置'})[page]||'调查总览';
+  document.querySelectorAll('[data-nav]').forEach(el=>el.classList.toggle('active',el.dataset.nav===(page==='market'?'playbooks':page==='agent'?'collab':page==='case'?'cases':page==='graph'?'fusion':page||'overview')));
+  const label=({overview:'调查总览',fusion:'证据关联',graph:'关系图谱',exchange:'情报交换',intel:'情报中心',sources:'数据源中心',market:'模板市场',ops:'运营分析',desk:'协作中心',playbooks:'剧本中心',evaluation:'评估中心',management:'Agent 管理',collab:'协同调查',agent:'自主调查',watch:'值守中心',mcp:'MCP 管理',cases:'调查档案',case:'调查详情',settings:'连接设置'})[page]||'调查总览';
   document.title=label+' · TraceLens';
   for(const node of document.querySelectorAll('[data-nav]')) {
     if(node.classList.contains('active')) node.setAttribute('aria-current','page');
@@ -96,6 +102,8 @@ async function route() {
   if(selected && nav.scrollWidth>nav.clientWidth) nav.scrollLeft=selected.offsetLeft-nav.offsetLeft-(nav.clientWidth-selected.clientWidth)/2;
   $('#main').innerHTML=busy('正在加载…');
   try {
+    if(page==='market')return await market.show(id,tab,snapshotId);
+    if(page==='ops')return await ops.show(id,tab,snapshotId);
     if(page==='desk')return desk.show(id,tab);
     if(page==='playbooks')return await playbooks.show(id,tab,snapshotId);
     if(page==='evaluation')return await evaluation.show(id,tab);
@@ -328,6 +336,8 @@ async function previewAI() {const action=$('#include-memory')?.checked?'ai-memor
 document.addEventListener('click',event=>{
   const button=event.target.closest('[data-action]');if(!button)return;
   const name=button.dataset.action;
+  if(name.startsWith('mk-'))return action(button,()=>market.click(button));
+  if(name.startsWith('op-'))return action(button,()=>ops.click(button));
   if(name.startsWith('dk-'))return action(button,()=>desk.click(button));
   if(name.startsWith('pb-'))return action(button,()=>playbooks.click(button));
   if(name.startsWith('ev-'))return action(button,()=>evaluation.click(button));
@@ -412,6 +422,8 @@ document.addEventListener('submit',event=>{
   event.preventDefault();const form=event.target,button=form.querySelector('button[type="submit"]');
   const values=Object.fromEntries(new FormData(form));
   action(button,async()=>{
+    if(form.id.startsWith('mk-'))return market.submit(form,values);
+    if(form.id.startsWith('op-'))return ops.submit(form,values);
     if(form.id.startsWith('dk-'))return desk.submit(form,values);
     if(form.id.startsWith('pb-'))return playbooks.submit(form,values);
     if(form.id.startsWith('ev-'))return evaluation.submit(form,values);
@@ -462,6 +474,7 @@ document.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key==
 window.addEventListener('hashchange',()=>{closeModal();route();});
 try {const bootstrap=await api('/api/bootstrap');state.token=bootstrap.token;
   state.account=bootstrap.account;
+  $('#app-version').textContent='v'+bootstrap.version;
   if(state.account) {
     $('.local-mark').textContent='Team · '+state.account;
 
