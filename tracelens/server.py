@@ -16,6 +16,8 @@ from .demo import DemoClient
 from .evidence import canonical_target, enrich, remediation_comparison
 from .investigation import analyze, compare, markdown_report
 from .storage import Storage
+from .connectors import Sources
+from .intelligence import Intelligence, report as intelligence_report
 from .mcp_gateway import Gateway
 from .memory import Memory, memory_report
 from .watch import Watch, brief_text
@@ -29,8 +31,8 @@ FILES = {'/': ('index.html', 'text/html; charset=utf-8'),
          '/ui.js': ('ui.js', 'text/javascript; charset=utf-8'),
          '/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
          '/memory.css': ('memory.css', 'text/css; charset=utf-8'),
-         '/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
-         '/memory.css': ('memory.css', 'text/css; charset=utf-8'),
+         '/intel.js': ('intel.js', 'text/javascript; charset=utf-8'),
+         '/intel.css': ('intel.css', 'text/css; charset=utf-8'),
          '/mcp.js': ('mcp.js', 'text/javascript; charset=utf-8'),
          '/mcp.css': ('mcp.css', 'text/css; charset=utf-8'),
          '/watch.js': ('watch.js', 'text/javascript; charset=utf-8'),
@@ -47,18 +49,21 @@ RESPONSE_HEADERS = [
 
 
 class Application:
-    def __init__(self, storage, hooks=None, account=None, origin=None):
+    def __init__(self, storage, hooks=None, account=None, origin=None, allowed_tdps=(), cloud_allowed=False):
         self.storage = storage
         self.token = secrets.token_urlsafe(32)
         self.demo_anchor = int(time.time())
+        self.sources = Sources(storage, allowed_tdps, cloud_allowed)
+        storage.sources = self.sources
         self.memory = Memory(storage, account)
-        self.agent = Investigator(storage, self.pivot, self.memory)
+        self.intel = Intelligence(self)
+        self.agent = Investigator(storage, self.pivot, self.memory, self.intel)
         self.watch = Watch(self, hooks)
         self.mcp = Gateway(self, account, origin)
 
     def client(self):
         config = self.storage.config()
-        return DemoClient(self.demo_anchor) if config.get('mode') == 'demo' else TDPClient(config)
+        return DemoClient(self.demo_anchor) if config.get('mode') == 'demo' else TDPClient(self.sources.bind(config))
 
     def case_client(self, case, analysis):
         if case['source'].startswith('demo:'):
@@ -71,6 +76,10 @@ class Application:
         if client.base != case['source']:
             raise AppError('当前平台与该调查来源不同，请切回原平台。')
         return client
+
+    def check_case_source(self, case):
+        if not case['source'].startswith('demo:') and case['source']!=self.watch.source():
+            raise AppError('档案不属于当前实例，请切回原数据源。',409)
 
     def pivot(self, case, snapshot_id, value, refs=None):
         target, _ = canonical_target(value)
@@ -89,6 +98,10 @@ class Application:
                                           refs if refs is not None else relation['evidence'])
 
     def get(self, path):
+        if path == '/api/sources':
+            return {**self.sources.public(),'scope':self.intel.scope()}
+        if path == '/api/intel':
+            return self.intel.dashboard()
         if path == '/api/mcp':
             return self.mcp.status()
         if path == '/api/bootstrap':
@@ -96,15 +109,16 @@ class Application:
         if path == '/api/watch':
             return self.watch.dashboard()
         if path.startswith('/api/watch/history/'):
-            return self.watch.history(path.split('/')[-1])
+            return self.watch.history(path.split('/')[-1],self.watch.source())
         if path.startswith('/api/watch/brief/'):
             brief = self.watch.brief(path.split('/')[-1])
             return {'brief': brief, 'markdown': brief_text(brief, self.watch.source())}
         if path == '/api/cases':
-            return self.storage.list()
+            return self.storage.list(self.watch.source())
         if path.startswith('/api/cases/'):
             bits = path.strip('/').split('/')
             case = self.agent.read(bits[2])
+            self.check_case_source(case)
             if len(bits) == 5 and bits[3] == 'agent':
                 snap = snapshot_for(case, bits[4])
                 return {'runs': snap.get('agent_runs', [])}
@@ -113,18 +127,30 @@ class Application:
             if len(bits) == 4 and bits[3] == 'export':
                 snap = case['snapshots'][-1]
                 context = self.memory.recall(case['source'],snap['analysis'],snap['id'])
-                return {'markdown': markdown_report(case) + memory_report(context)}
+                intel = self.intel.context(case['source'],snap['analysis'])
+                return {'markdown': markdown_report(case) + memory_report(context) + intelligence_report(intel)}
             if len(bits) == 4 and bits[3] in ('ai-preview','ai-memory-preview'):
                 current=case['snapshots'][-1]
                 packet=evidence_packet(current['analysis'])
                 if bits[3]=='ai-memory-preview':
                     packet['history']=self.memory.ai_context(case['source'],current['analysis'],current['id'])
+                    packet['history']['intelligence']=self.intel.context(case['source'],current['analysis'])
                 return {'endpoint': self.storage.config().get('ai_url', ''),
                         'packet': packet,
                         'snapshot_id': case['snapshots'][-1]['id']}
         raise AppError('资源不存在。', 404)
 
     def post(self, path, body):
+        if path=='/api/sources/offline':
+            return self.sources.mode(body.get('offline'))
+        if path=='/api/sources/save':
+            return self.sources.save(body)
+        if path=='/api/sources/select':
+            return self.sources.select(body.get('id'))
+        if path=='/api/sources/test':
+            return self.sources.test(body.get('id'))
+        if path.startswith('/api/intel/'):
+            return self.intel.dispatch(path.split('/')[-1],body)
         if path.startswith('/api/memory/'):
             return self.memory.dispatch(self.watch.source(),path.split('/')[-1],body)
         if path == '/api/mcp/policy':
@@ -178,6 +204,7 @@ class Application:
             raise AppError('操作不存在。', 404)
         case_id, action = parts[2:]
         case = self.storage.get(case_id)
+        self.check_case_source(case)
         if action == 'pivot':
             return self.pivot(case, body.get('snapshot_id'), body.get('target', ''))
         if action == 'agent':
@@ -243,6 +270,8 @@ class Application:
                                           'baseline_snapshot_id': body.get('baseline_snapshot_id') if remediation else expected})
             return self.storage.mutate(case_id, append)
         if action == 'ai':
+            if self.sources.offline():
+                raise AppError('离线模式下无法连接模型。',403)
             if case['source'].startswith('demo:'):
                 raise AppError('案例演练使用本地规则，不发送合成数据到模型服务。')
             snapshot = case['snapshots'][-1]
@@ -254,6 +283,7 @@ class Application:
             history=None
             if 'history' in body:
                 history=self.memory.ai_context(case['source'],snapshot['analysis'],snapshot['id'])
+                history['intelligence']=self.intel.context(case['source'],snapshot['analysis'])
                 if body['history'] != history:
                     raise AppError('历史研判或知识已更新，请重新预览。',409)
             result = generate(config, snapshot['analysis'], history)
@@ -328,7 +358,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
                 raise AppError('请求必须是 JSON。', 415)
             length = int(self.headers.get('Content-Length', '0'))
-            if not 0 < length <= 65536:
+            limit=1048576 if urlsplit(self.path).path=='/api/intel/import' else 65536
+            if not 0 < length <= limit:
                 raise AppError('请求大小不合法。', 413)
             self.connection.settimeout(65)
             body = json.loads(self.rfile.read(length))

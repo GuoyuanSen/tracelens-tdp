@@ -229,7 +229,7 @@ class MemoryTests(unittest.TestCase):
             send.assert_not_called()
 
     def test_mcp_projection_source_and_review_boundaries(self):
-        self.assertEqual(len(TOOLS),18)
+        self.assertEqual(len(TOOLS),24)
         c=self.store.create(HOST,REAL,check([make_event('a')]))
         self.decide(c)
         entry=self.mem.save(REAL,{**self.mem.draft(REAL,key(c)),'days':2,

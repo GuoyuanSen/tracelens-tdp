@@ -193,6 +193,7 @@ class Gateway:
                 sample.post('/api/mode', {'mode':'demo'})
                 sample.watch.exercise()
                 self._example = sample.memory.example(DEMO_SOURCE)
+                sample.intel.exercise()
                 self._preview = sample
             return self._preview
 
@@ -207,6 +208,10 @@ class Gateway:
         args = body.get('arguments')
         if args is None:
             args = {}
+            if name=='get_source_health':
+                args={'source_id':'local'}
+            if name in ('lookup_indicator','get_intelligence_history','get_intelligence_conflicts','get_indicator_relations'):
+                args={'target':'c2-demo.example.com'}
             if name=='search_similar_cases':
                 args=self._example['right']
             if name=='compare_cases':

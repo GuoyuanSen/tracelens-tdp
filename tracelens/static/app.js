@@ -1,3 +1,4 @@
+import {createIntelUI} from './intel.js';
 import {createMemoryUI,entityLink} from './memory.js';
 import {createMcpUI} from './mcp.js';
 import {createWatchUI, watchEvidence} from './watch.js';
@@ -11,9 +12,10 @@ const statuses = {investigating:'调查中', monitoring:'持续观察', closed:'
 const directions = {in:'外部攻击', out:'失陷破坏', lateral:'内网渗透'};
 const severities = ['信息','低危','中危','高危','严重'];
 let toastTimer,agentTimer;
+const intel=createIntelUI({state,api,setConfig,modal,closeModal,toast,route});
 const memory=createMemoryUI({api,state,modal,closeModal,toast,setConfig,currentSnapshot,route});
 const mcp=createMcpUI({api,modal,toast});
-$('#dialog').addEventListener('close',()=>{if($('#issued-key')) $('#dialog-content').replaceChildren();});
+$('#dialog').addEventListener('close',()=>{if(!$('#dialog').open) $('#dialog-content').replaceChildren();});
 const watch = createWatchUI({state,api,modal,closeModal,toast,setConfig,currentSnapshot});
 function toast(text, error=false) { const el=$('#toast'); el.textContent=text; el.className='toast'+(error?' error':''); el.hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.hidden=true,6000); }
 function windowRange() {const end=Math.floor(Date.now()/1000);return {time_from:end-state.hours*3600,time_to:end};}
@@ -31,7 +33,7 @@ async function action(button, fn) {
   if(button?.disabled) return;
   const original=button ? [...button.childNodes] : [];
   if(button){button.disabled=true;button.textContent='处理中…';}
-  try {await fn();} catch(error){toast(error.message,true);} finally {if(button?.isConnected){button.disabled=false;button.replaceChildren(...original);}}
+  try {await fn();} catch(error){toast(error.message,true);} finally {if(button?.isConnected){button.disabled=false;if(button.textContent==='处理中…')button.replaceChildren(...original);}}
 }
 for(const link of document.querySelectorAll('[data-nav]')) {
   link.insertAdjacentHTML('afterbegin',icon(link.dataset.nav));
@@ -40,7 +42,8 @@ for(const link of document.querySelectorAll('[data-nav]')) {
 function setConfig(config) {
   state.config=config;
   const demo=config.mode==='demo', node=$('#connection-badge');
-  node.textContent=demo?'演练 · 合成数据':config.ready?'TDP 已配置':'未配置连接';
+  node.textContent=demo?'演练 · 合成数据':config.offline?'离线模式':config.ready?config.instance:'未配置连接';
+  node.title=demo?'合成演练':config.tdp_url||'管理数据源';
   node.className=demo?'demo':config.ready?'ready':'';
   $('.exit-demo').hidden=!demo;
 }
@@ -49,7 +52,7 @@ function heading(eyebrow,title,subtitle,buttons='') {
   return `<div class="page-heading"><div><h1>${title}</h1>${subtitle?`<p class="subtitle">${subtitle}</p>`:''}</div>
     ${buttons?`<div class="actions">${buttons}</div>`:''}</div>`;
 }
-function modal(title,body,footer='') {$('#dialog').classList.remove('evidence-drawer');$ ('#dialog-content').innerHTML=`<div class="dialog-header"><h2 id="dialog-title">${esc(title)}</h2><button class="close-button" aria-label="关闭" data-action="close" aria-label="关闭">×</button></div><div class="dialog-body">${body}</div>${footer?`<div class="dialog-footer">${footer}</div>`:''}`;if(!$('#dialog').open)$('#dialog').showModal();const field=$('input:not([type=checkbox])',$('#dialog'));if(field)field.focus();}
+function modal(title,body,footer='') {$('#dialog').classList.remove('evidence-drawer');$ ('#dialog-content').innerHTML=`<div class="dialog-header"><h2 id="dialog-title">${esc(title)}</h2><button class="close-button" data-action="close" aria-label="关闭">×</button></div><div class="dialog-body">${body}</div>${footer?`<div class="dialog-footer">${footer}</div>`:''}`;if(!$('#dialog').open)$('#dialog').showModal();const field=$('input:not([type=checkbox])',$('#dialog'));if(field)field.focus();}
 function closeModal() {$('#dialog').close();}
 async function route() {
   watch.stop();
@@ -59,7 +62,7 @@ async function route() {
   clearTimeout(agentTimer);
   const [page,id,tab,snapshotId]=location.hash.replace('#','').split('/');
   document.querySelectorAll('[data-nav]').forEach(el=>el.classList.toggle('active',el.dataset.nav===(page==='case'?'cases':page||'overview')));
-  const label=({overview:'调查总览',agent:'自主调查',watch:'值守中心',mcp:'MCP 管理',cases:'调查档案',case:'调查详情',settings:'连接设置'})[page]||'调查总览';
+  const label=({overview:'调查总览',intel:'情报中心',sources:'数据源中心',agent:'自主调查',watch:'值守中心',mcp:'MCP 管理',cases:'调查档案',case:'调查详情',settings:'连接设置'})[page]||'调查总览';
   document.title=label+' · TraceLens';
   for(const node of document.querySelectorAll('[data-nav]')) {
     if(node.classList.contains('active')) node.setAttribute('aria-current','page');
@@ -70,6 +73,7 @@ async function route() {
   if(selected && nav.scrollWidth>nav.clientWidth) nav.scrollLeft=selected.offsetLeft-nav.offsetLeft-(nav.clientWidth-selected.clientWidth)/2;
   $('#main').innerHTML=busy('正在加载…');
   try {
+    if(page==='intel'||page==='sources')return await intel.show(page,id);
     if(page==='memory') return await memory.show(id,tab);
     if(page==='mcp') return await mcp.show();
     if(page==='watch') return await watch.show();
@@ -102,6 +106,11 @@ async function route() {
   } catch(error){if(version===state.routeVersion)$('#main').innerHTML=heading('WORKSPACE','暂时无法加载','请检查连接后重试。')+`<div class="callout error">${esc(error.message)}</div><button class="button" data-action="refresh">重新加载</button>`;}
 }
 function renderOverview() {
+  if(state.config.offline&&state.config.mode!=='demo'){
+    $('#main').innerHTML=heading('OFFLINE','离线工作台','真实查询、值守、通知及模型请求已暂停。可以继续查阅当前平台的历史档案和本地情报。')+
+      '<div class="panel panel-body actions"><a class="button primary" href="#intel">查询本地情报</a><a class="button" href="#cases">调查档案</a><a class="button" href="#sources">管理数据源</a></div>';
+    return;
+  }
   if(!state.config.ready) {
     $('#main').innerHTML=welcome();
     return;
@@ -164,9 +173,9 @@ function filterCases() {
 }
 function renderSettings() {
   const c=state.config;
-  const configured=c.tdp_url&&c.tdp_key_set&&c.tdp_secret_set;
+  const configured=!c.offline&&c.tdp_url&&c.tdp_key_set&&c.tdp_secret_set;
   const attr=k=>c.locked?.includes(k) || (state.account && !c[k.startsWith('tdp_')?'tdp_url':'ai_url']) ?'disabled':'autocomplete="off"';
-  $('#main').innerHTML=heading('CONNECTIONS','连接设置',state.account?'服务地址由管理员指定。凭据保存在部署服务器的个人账号目录中。':'凭据保存在本机服务端，浏览器不会回显已保存的密钥。')+`<div class="settings-layout"><form id="settings-form" class="settings-stack"><section class="panel"><div class="panel-header"><h2>TDP 数据源</h2>${badge(configured?'已配置':'待配置',configured?'green':'orange')}</div><div class="panel-body"><div class="form-grid"><div class="field full"><label for="tdp_url">TDP 平台地址</label><input id="tdp_url" name="tdp_url" type="url" placeholder="https://your-tdp.example.com" value="${esc(c.tdp_url)}" required ${attr('tdp_url')}><small>填写 HTTPS 地址，不包含页面路径。仅查询开放 API。</small></div>${inputField('API Key','tdp_key','','password',c.tdp_key_set?'已保存，留空保持不变。':'由 TDP 管理员创建专用请求方。',attr('tdp_key'))}${inputField('Secret','tdp_secret','','password',c.tdp_secret_set?'已保存，留空保持不变。':'用于本地生成请求签名。',attr('tdp_secret'))}</div><div class="form-footer"><button type="button" class="button" data-action="test-connection" ${configured && c.mode!=='demo'?'':'disabled'}>验证已保存连接</button>${c.mode==='demo'?'<small>请退出演练后验证真实连接。</small>':''}</div><div id="connection-result"></div></div></section>
+  $('#main').innerHTML=heading('CONNECTIONS','连接设置',state.account?'服务地址由管理员指定。凭据保存在部署服务器的个人账号目录中。':'凭据保存在本机服务端，浏览器不会回显已保存的密钥。')+`<div class="settings-layout"><form id="settings-form" class="settings-stack"><section class="panel"><div class="panel-header"><h2>TDP 数据源 · ${esc(c.instance)}</h2><a href="#sources">管理多实例 ↗</a>${badge(configured?'已配置':'待配置',configured?'green':'orange')}</div><div class="panel-body"><div class="form-grid"><div class="field full"><label for="tdp_url">TDP 平台地址</label><input id="tdp_url" name="tdp_url" type="url" placeholder="https://your-tdp.example.com" value="${esc(c.tdp_url)}" required ${attr('tdp_url')}><small>填写 HTTPS 地址，不包含页面路径。仅查询开放 API。</small></div>${inputField('API Key','tdp_key','','password',c.tdp_key_set?'已保存，留空保持不变。':'由 TDP 管理员创建专用请求方。',attr('tdp_key'))}${inputField('Secret','tdp_secret','','password',c.tdp_secret_set?'已保存，留空保持不变。':'用于本地生成请求签名。',attr('tdp_secret'))}</div><div class="form-footer"><button type="button" class="button" data-action="test-connection" ${configured && c.mode!=='demo'?'':'disabled'}>验证已保存连接</button>${c.mode==='demo'?'<small>请退出演练后验证真实连接。</small>':''}</div><div id="connection-result"></div></div></section>
   <section class="panel"><div class="panel-header"><h2>AI 辅助分析</h2>${badge('可选','outline')}</div><div class="panel-body"><div class="callout"><p>未配置模型时仍可使用真实查询、规则判断和调查留档。只有在调查页预览并确认后，才会向模型服务发送证据摘要。</p></div><div class="form-grid"><div class="field full"><label for="ai_url">兼容 Chat Completions 的服务地址</label><input id="ai_url" name="ai_url" type="url" placeholder="https://your-model.example.com/v1" value="${esc(c.ai_url)}" ${attr('ai_url')}><small>填到 API 基础路径，程序追加 /chat/completions。支持配置使用 HTTPS 的内网模型服务。</small></div>${inputField('模型名称','ai_model',c.ai_model,'text','填写服务商实际支持的模型 ID。',attr('ai_model'))}${inputField('模型 API Key','ai_key','','password',c.ai_key_set?'已保存，留空保持不变。':'无鉴权的内网服务可留空。',attr('ai_key'))}<label class="check"><input type="checkbox" name="clear_ai_key" ${c.locked?.includes('ai_key')?'disabled':''}>清除已保存的模型密钥</label></div></div></section><div class="actions save-settings"><button class="button primary" type="submit">保存连接配置</button></div></form><aside class="panel aside-note"><h3>配置与数据归属</h3><p>${state.account?'账号使用独立凭据。地址为空表示管理员尚未开放此服务。':'每位使用者连接自己的 TDP。项目代码不附带平台账号、测试地址或 API 密钥。'}</p><hr><h3>数据存在哪里？</h3><p>${state.account?'配置和档案按账号分开保存在服务器数据卷中。主机管理员拥有存储访问权限。':'连接配置和调查档案保存在本机用户数据目录中。'}密钥以文件形式存储，请保护数据目录。</p><hr><h3>没有 TDP 环境？</h3><p>可以使用内置的合成案例演练，无需任何 Key。</p><button class="button small" type="button" data-action="demo-mode">进入案例演练</button><hr><h3>访问范围</h3><p>${state.account?'浏览器会缓存登录信息。在共享设备上请使用独立隐私窗口，用完后关闭全部隐私窗口。':'本地版只监听本机回环地址，请在本机使用。'}</p><hr><h3>接口兼容性</h3><p>按 TDP 3.3.13 开放 API 适配。其他版本需确认日志调查接口兼容性；接口失败会明确报错，不自动替换为演示数据。</p></aside></div>`;
 }
 function newInvestigation(ip='', chosenRange=null) {
@@ -200,7 +209,7 @@ function renderCase() {
   ${snap.remediation_comparison?remediationResult(snap.remediation_comparison):''}
   <div class="tabs" role="tablist">${Object.entries(caseTabs).map(([id,label])=>`<button class="tab ${state.tab===id?'active':''}" role="tab" aria-selected="${state.tab===id}" data-action="case-tab" data-tab="${id}">${label}</button>`).join('')}</div>
   ${state.tab==='overview'?`<div class="stats">${[['归并事件',a.summary.groups??a.summary.events,`${a.summary.events} 条原始证据`],['目标受害且成功',a.target_kind==='domain'?'不适用':a.summary.success,a.target_kind==='domain'?'域名不是主机身份':'要求明确受害角色字段'],['远控类连接记录',a.target_kind==='domain'?'不适用':a.summary.remote,a.target_kind==='domain'?'请选择关联 IP 继续调查':'原始记录数，重复记录见归并事件'],['目标发起内网通信',a.target_kind==='domain'?'不适用':a.summary.lateral,a.target_kind==='domain'?'域名不具有通信源角色':'通信源角色，不等于攻击成功']].map(([label,v,foot])=>`<div class="stat"><div class="stat-label">${label}</div><div class="stat-value">${v}</div><div class="stat-foot">${foot}</div></div>`).join('')}</div>`:''}
-  ${['overview','ai'].includes(state.tab)?'<div id="mem-banner"></div>':''}
+  ${['overview','ai'].includes(state.tab)?'<div id="mem-banner"></div><div id="ti-inline"></div>':''}
   <div id="case-content"></div>`;
   renderCaseContent();
   const tabs=$('.tabs'), selected=$('.tab.active');
@@ -210,6 +219,7 @@ function renderCase() {
 function renderCaseContent() {
   const c=state.case,snap=currentSnapshot(),a=snap.analysis;
   clearTimeout(agentTimer);
+  if($('#ti-inline'))intel.context($('#ti-inline'),snap);
   if($('#mem-banner')) memory.loadCase($('#mem-banner'));
   if(state.tab==='memory'){
     $('#case-content').innerHTML='<div id="mem-case">正在检索历史证据…</div>';
@@ -234,7 +244,7 @@ function renderCaseContent() {
     $('#case-content').innerHTML=`<section class="panel narrow"><div class="panel-header"><h2>人工调查记录</h2>${badge('所有快照共享','outline')}</div><div class="panel-body"><form id="note-form"><label for="note" class="block">记录判断、核查结果或处置时间</label><p class="subtitle">明确哪些操作已执行，哪些仍待验证。</p><textarea id="note" name="text" required maxlength="5000" placeholder="例如：已联系资产责任人，确认该外连不属于正常业务。下一步核查终端进程。"></textarea><div class="form-footer"><button class="button primary" type="submit">保存记录</button></div></form><div>${c.notes.length?c.notes.slice().reverse().map(n=>`<div class="note"><small>${stamp(n.created_at)} · 人工记录</small><p>${esc(n.text)}</p></div>`).join(''):empty('还没有人工记录','可记录已确认的事实、待查问题和处置时间。')}</div></div></section>`;
   } else {
     const ai=snap.ai, latest=state.snapshot===c.snapshots.length-1&&!c.source.startsWith('demo:');
-    $('#case-content').innerHTML=`<section class="panel"><div class="panel-header"><h2>AI 辅助分析</h2>${badge('需人工复核','orange')}</div><div class="panel-body"><div class="callout"><p>AI 只接收所选快照前 100 条证据的字段摘要，不接收原始日志载荷或 TDP 凭据。分析不会自动执行处置操作。</p></div>${ai?`<p class="subtitle">模型：${esc(ai.model)} · ${stamp(ai.created_at)} · 发送 ${ai.sent_evidence} 条证据</p>${ai.warnings.map(w=>`<div class="callout warning">${esc(w)}</div>`).join('')}${ai.claims?ai.claims.map(renderClaim).join(''):`<div class="report-text">${esc(ai.text)}</div>`}<div class="divider"></div>`:empty('尚未生成模型分析',state.config.ai_ready?'可以先预览即将发送的字段，再决定是否分析。':'在连接设置中配置模型后即可使用。真实查询和规则判断不依赖模型。')}${latest?`<label class="check mem-consent"><input id="include-memory" type="checkbox">同时预览匹配的历史结论和已审核经验（包含正文及适用范围）</label><button class="button primary" data-action="ai-preview" ${state.config.ai_ready?'':'disabled'}>预览数据并分析</button>`:'<p class="muted">历史快照及合成演练不执行模型调用；真实调查的最新快照可生成分析。</p>'} <a class="button" href="#settings">模型设置</a></div></section>`;
+    $('#case-content').innerHTML=`<section class="panel"><div class="panel-header"><h2>AI 辅助分析</h2>${badge('需人工复核','orange')}</div><div class="panel-body"><div class="callout"><p>AI 只接收所选快照前 100 条证据的字段摘要，不接收原始日志载荷或 TDP 凭据。分析不会自动执行处置操作。</p></div>${ai?`<p class="subtitle">模型：${esc(ai.model)} · ${stamp(ai.created_at)} · 发送 ${ai.sent_evidence} 条证据</p>${ai.warnings.map(w=>`<div class="callout warning">${esc(w)}</div>`).join('')}${ai.claims?ai.claims.map(renderClaim).join(''):`<div class="report-text">${esc(ai.text)}</div>`}<div class="divider"></div>`:empty('尚未生成模型分析',state.config.ai_ready?'可以先预览即将发送的字段，再决定是否分析。':'在连接设置中配置模型后即可使用。真实查询和规则判断不依赖模型。')}${latest?`<label class="check mem-consent"><input id="include-memory" type="checkbox">附带历史研判、已审核知识正文和本地情报摘要（发送前预览）</label><button class="button primary" data-action="ai-preview" ${state.config.ai_ready?'':'disabled'}>预览数据并分析</button>`:'<p class="muted">历史快照及合成演练不执行模型调用；真实调查的最新快照可生成分析。</p>'} <a class="button" href="#settings">模型设置</a></div></section>`;
   }
 }
 function assetCards(a) {
@@ -280,10 +290,11 @@ async function updateCase(data) {
   syncCaseLocation();
   renderCase();
 }
-async function previewAI() {const action=$('#include-memory')?.checked?'ai-memory-preview':'ai-preview';const data=await api(`/api/cases/${state.case.id}/${action}`);state.aiPreview=data;modal('确认分析数据的去向',`<div class="callout warning"><p>以下摘要将发送到 <strong class="wrap-anywhere">${esc(data.endpoint)}</strong>。包含调查对象、时间、源/目的 IP、威胁名称与 IOC。${data.packet.history?'本次还会发送历史结论、冲突提示和经验正文。':''}请核对数据范围。</p></div><pre class="code">${esc(JSON.stringify(data.packet,null,2))}</pre><label class="check"><input id="ai-consent" type="checkbox">我确认可将上述证据摘要发送到该模型服务进行分析。</label>`,`<button class="button" data-action="close">取消</button><button class="button primary" data-action="ai-generate">发送并分析</button>`);}
+async function previewAI() {const action=$('#include-memory')?.checked?'ai-memory-preview':'ai-preview';const data=await api(`/api/cases/${state.case.id}/${action}`);state.aiPreview=data;modal('确认分析数据的去向',`<div class="callout warning"><p>以下摘要将发送到 <strong class="wrap-anywhere">${esc(data.endpoint)}</strong>。包含调查对象、时间、源/目的 IP、威胁名称与 IOC。${data.packet.history?'本次还会发送历史结论、冲突提示、经验正文和本地情报摘要。':''}请核对数据范围。</p></div><pre class="code">${esc(JSON.stringify(data.packet,null,2))}</pre><label class="check"><input id="ai-consent" type="checkbox">我确认可将上述证据摘要发送到该模型服务进行分析。</label>`,`<button class="button" data-action="close">取消</button><button class="button primary" data-action="ai-generate">发送并分析</button>`);}
 document.addEventListener('click',event=>{
   const button=event.target.closest('[data-action]');if(!button)return;
   const name=button.dataset.action;
+  if(name.startsWith('ti-')) return action(button,()=>intel.click(button));
   if(name.startsWith('mem-')) return action(button,()=>memory.click(button));
   if(name.startsWith('mcp-')) return action(button,()=>mcp.click(button));
   if(name.startsWith('watch-')) return action(button,()=>watch.click(button));
@@ -359,6 +370,7 @@ document.addEventListener('submit',event=>{
   event.preventDefault();const form=event.target,button=form.querySelector('button[type="submit"]');
   const values=Object.fromEntries(new FormData(form));
   action(button,async()=>{
+    if(form.id.startsWith('ti-'))return intel.submit(form,values);
     if(form.id.startsWith('mem-'))return memory.submit(form,values);
     if(form.id.startsWith('mcp-')) return mcp.submit(form,values);
     if(['watch-form','channel-form'].includes(form.id)) return watch.submit(form,values);
@@ -375,6 +387,7 @@ document.addEventListener('submit',event=>{
   });
 });
 document.addEventListener('change',event=>{
+  intel.change(event.target).catch(e=>toast(e.message,true));
   mcp.change(event.target);
   watch.change(event.target);
   if(event.target.matches('#case-filter-status,#agent-only')) filterCases();

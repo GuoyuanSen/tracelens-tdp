@@ -46,6 +46,10 @@ def check_package(server, url):
             if '自主调查' in request(base + '/export')['markdown']:
                 task = request('/api/watch/demo', {})
                 history = request('/api/watch/history/' + task['id'])
+                sample = request('/api/intel/example', {})
+                lookup = request('/api/intel/query', {'scope':request('/api/intel')['scope'], **sample})
+                if lookup['verdict']!='conflict' or lookup['duplicates']!=1:
+                    raise RuntimeError('Packaged intelligence fusion failed')
                 if request('/api/memory/overview', {})['cases'] < 2:
                     raise RuntimeError('Packaged memory index failed')
                 if not history or not history[0]['after_action']:

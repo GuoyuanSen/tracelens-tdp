@@ -31,16 +31,20 @@ def check(command):
         ]
         items.append({'id':4,'method':'tools/call','params':{'name':'get_knowledge',
                      'arguments':{'knowledge_id':example['knowledge_id']}}})
+        items.append({'id':5,'method':'tools/call','params':{'name':'lookup_indicator',
+                     'arguments':{'target':'c2-demo.example.com'}}})
         data = ''.join(json.dumps({'jsonrpc':'2.0', **item}) + '\n' for item in items)
         result = subprocess.run([*command, '--mcp', '--data-dir', directory], input=data.encode(),
                                 stdout=subprocess.PIPE, env=env, timeout=45, check=True)
         replies = [json.loads(line) for line in result.stdout.splitlines()]
-        if [r['id'] for r in replies] != [1,2,3,4]:
+        if [r['id'] for r in replies] != [1,2,3,4,5]:
             raise RuntimeError('Unexpected JSON-RPC framing')
         if {t['name'] for t in replies[1]['result']['tools']} != set(TOOLS):
             raise RuntimeError('Incomplete MCP catalog')
         if replies[3]['result']['structuredContent']['id'] != example['knowledge_id']:
             raise RuntimeError('Knowledge lookup failed')
+        if replies[4]['result']['structuredContent']['indicator_type']!='domain':
+            raise RuntimeError('Indicator lookup failed')
         host = replies[2]['result']['structuredContent']
         if host['mode'] != 'demo' or not host['refs']:
             raise RuntimeError('Demo query failed')

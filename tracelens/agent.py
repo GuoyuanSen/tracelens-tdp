@@ -69,7 +69,8 @@ def observation(case, snap, depth):
 
 class Plan:
     """An adaptive frontier. Candidate evidence always belongs to one specific parent snapshot."""
-    def __init__(self, case, snap, options, memory=None):
+    def __init__(self, case, snap, options, memory=None, intel=None):
+        self.intel = intel
         self.memory = memory
         limit = options.get('budget', 4)
         depth = options.get('max_depth', 2)
@@ -100,6 +101,11 @@ class Plan:
         events = {e['ref']: e for e in analysis['evidence']}
         signals = self.memory.recall(case['source'],analysis,snap['id'])['signals'] if self.memory else []
         history_refs = {ref for match in signals for ref in match['refs']}
+        matches_by_target = {}
+        if self.intel:
+            local = self.intel.context(case['source'],analysis)
+            matches_by_target = {x['indicator']:x for x in local['matches']
+                                 if x['verdict'] in ('malicious','suspicious','conflict')}
         for relation in analysis['related_targets']:
             target, kind = canonical_target(relation['target'])
             if target in self.used:
@@ -125,7 +131,9 @@ class Plan:
                     'parent_id': case['id'], 'parent_target': case['ip'], 'parent_snapshot': snap['id'],
                     'refs': refs, 'ai_priority': boosted}
             task['memory_matches'] = [s['snapshot_id'] for s in signals if set(refs).intersection(s['refs'])]
-            rank = (not bool(history_refs.intersection(refs)), not boosted, matches[0][0], depth)
+            task['intelligence'] = matches_by_target.get(target)
+            rank = (not bool(history_refs.intersection(refs)), not bool(task['intelligence']),
+                    not boosted, matches[0][0], depth)
             if not previous or rank < previous['rank']:
                 self.queue[target] = {'task': task, 'rank': rank, 'origins': origins}
 
@@ -135,7 +143,7 @@ class Plan:
     def update(self):
         run = self.run
         ordered = sorted(self.queue.values(), key=lambda c: (
-            *c['rank'][:3], -len(c['origins']), c['rank'][3], c['task']['target']))
+            *c['rank'][:-1], -len(c['origins']), c['rank'][-1], c['task']['target']))
         run['pending'] = [c['task'] for c in ordered[:4]]
         run['remaining'] = len(ordered)
         run['beyond_depth'] = len(self.beyond.difference(self.used, self.queue))
@@ -165,7 +173,8 @@ class Plan:
 
 class Investigator:
     """One local worker at a time. A stop request never starts another query."""
-    def __init__(self, storage, pivot, memory=None):
+    def __init__(self, storage, pivot, memory=None, intel=None):
+        self.intel = intel
         self.memory = memory
         self.storage = storage
         self.pivot = pivot
@@ -198,7 +207,7 @@ class Investigator:
         if set(body) - {'snapshot_id', 'budget', 'max_depth', 'use_ai'}:
             raise AppError('不支持自定义查询对象或参数。')
         snap = snapshot_for(case, body.get('snapshot_id'))
-        plan = Plan(case, snap, body, self.memory)
+        plan = Plan(case, snap, body, self.memory, self.intel)
         run = plan.run
         with self.lock:
             if self.active_id:

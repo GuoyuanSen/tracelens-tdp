@@ -17,12 +17,16 @@ from .tdp import AppError, validate_url
 
 
 class Team:
-    def __init__(self, root, origin, tdp_url='', ai_url='', hooks=None, roster=None):
+    def __init__(self, root, origin, tdp_url='', ai_url='', hooks=None, roster=None, allowed_tdps=(), cloud_allowed=False):
         self.root = Path(root)
         self.origin = validate_url(origin, origin_only=True)
         self.host = urlsplit(self.origin).netloc
         self.managed = {'tdp_url': validate_url(tdp_url, origin_only=True) if tdp_url else '',
                         'ai_url': validate_url(ai_url) if ai_url else ''}
+        if not isinstance(allowed_tdps,(tuple,list)):
+            raise ValueError('TEAM_TDP_URLS must be a JSON list')
+        self.allowed_tdps = [validate_url(url,origin_only=True) for url in allowed_tdps]
+        self.cloud_allowed = cloud_allowed
         self.hooks = hooks or {}
         for channels in self.hooks.values():
             for channel, url in channels.items():
@@ -43,7 +47,8 @@ class Team:
         with self.lock:
             if account not in self.apps:
                 app = Application(Storage(self.root / account, managed=self.managed),
-                                  hooks=self.hooks.get(account, {}), account=account, origin=self.origin)
+                                  hooks=self.hooks.get(account, {}), account=account, origin=self.origin,
+                                  allowed_tdps=self.allowed_tdps,cloud_allowed=self.cloud_allowed)
                 if self.roster:
                     app.watch.allowed = lambda: account in self.accounts()
                     app.watch.start()
@@ -101,7 +106,7 @@ class Team:
         if env.get('CONTENT_TYPE', '').split(';')[0] != 'application/json':
             raise AppError('请求必须是 JSON。', 415)
         length = int(env.get('CONTENT_LENGTH') or 0)
-        if not 0 < length <= 65536:
+        if not 0 < length <= (1048576 if path=='/api/intel/import' else 65536):
             raise AppError('请求大小不合法。', 413)
         body = json.loads(env['wsgi.input'].read(length))
         if not isinstance(body, dict):
@@ -136,10 +141,12 @@ if __name__ == '__main__':
     port = int(os.environ.get('TEAM_PORT', '8443'))
     base = 'https://' + os.environ.get('TEAM_HOST', 'localhost') + ('' if port == 443 else ':' + str(port))
     team = Team('/data/accounts', base, os.environ.get('TEAM_TDP_URL', ''), os.environ.get('TEAM_AI_URL', ''),
-                hooks=json.loads(os.environ.get('TEAM_WATCH_HOOKS') or '{}'), roster='/roster/active')
+                hooks=json.loads(os.environ.get('TEAM_WATCH_HOOKS') or '{}'), roster='/roster/active',
+                allowed_tdps=json.loads(os.environ.get('TEAM_TDP_URLS') or '[]'),
+                cloud_allowed=os.environ.get('TEAM_THREATBOOK_ENABLED') == '1')
     team.start()
     try:
         serve(team, unix_socket='/run/tracelens/http.sock', unix_socket_perms='600', threads=8,
-              max_request_body_size=65536, expose_tracebacks=False)
+              max_request_body_size=1048576, expose_tracebacks=False)
     finally:
         team.stop()

@@ -10,9 +10,11 @@ function scheduleLabel({kind,minutes,at}) {
   if(kind==='daily') return `每天 ${esc(at)} UTC+8`;
   return kind==='interval'?`每 ${minutes} 分钟`:kinds[kind];
 }
+const intelligenceLabels={malicious:'恶意标记',suspicious:'可疑线索',clean:'正常标记',conflict:'情报冲突',unknown:'暂无判定'};
 function resultLabel(run) {
   if(!run) return badge('等待首轮','outline');
   if(run.failed) return badge('查询失败','red');
+  if(run.intel_changes?.length) return badge('情报变化','orange');
   if(run.history_hits?.length) return badge('历史事件线索','orange');
   if(run.after_action) return badge('处置后再现','orange');
   if(run.partial || run.missing_baseline) return badge('证据不足','orange');
@@ -65,7 +67,7 @@ function taskRow(task,source) {
 function board(data, team, filter) {
   const {tasks,trend,source,channel}=data, today=trend.at(-1), demo=source.startsWith('demo:');
   const active=tasks.filter(t=>t.state==='active'&&t.source===source);
-  const count=tasks.filter(t=>t.state==='active'&&t.source!==source).length;
+  const count=data.waiting;
   const visible=tasks.filter(t=>filter==='open'?t.state!=='ended':filter==='attention'?t.last?.attention:t.state===filter);
   const demoTask=tasks.some(t=>t.source===source&&t.target==='192.0.2.10'&&t.state!=='ended');
   return `<div class="page-heading">
@@ -78,6 +80,7 @@ function board(data, team, filter) {
       <p><strong>${demo?'合成数据演练':'先试一次离线值守'}</strong>　${demoTask?'演练不会发送外部通知。':'回放财务终端处置后的异常连接，自动生成一份复查记录。全程不连接真实环境。'}</p>
       ${demoTask?'':`<button class="button small" data-action="watch-demo">${demo?'运行复发演练':'进入并运行演练'} →</button>`}
     </div>`:''}
+    ${data.offline?'<div class="callout warning">离线模式已暂停真实平台任务。退出离线模式后会从上次进度继续。</div>':''}
     ${count?`<div class="callout warning">${count} 个任务属于其他数据源，切回原平台后自动补查。</div>`:''}
     <div class="watch-grid">
       <section class="panel">
@@ -171,6 +174,7 @@ function history(task, runs) {
       <p class="subtitle">${stamp(r.start)} — ${stamp(r.end)}</p>
       ${r.failed?`<p class="watch-warn">${esc(r.error)} 下次将重试此时间段。</p>`:`<div class="watch-metrics">${metrics(r)}</div>
         ${r.partial||r.missing_baseline?'<p class="watch-warn">当前或对照窗口存在覆盖缺口，需补查。</p>':''}
+        ${(r.intel_changes||[]).map(c=>`<p>情报变化 · <a href="#intel/${encodeURIComponent(c.indicator)}">${esc(c.indicator)}</a>　${c.before===c.after?'来源或有效期变化':intelligenceLabels[c.before]+' → '+intelligenceLabels[c.after]}</p>`).join('')}
         ${(r.history_hits||[]).map(h=>`<p class="watch-warn">可能再现 · <a href="#case/${h.case_id}/memory/${h.snapshot_id}">查看历史研判 ↗</a></p>`).join('')}
         ${(r.history_warnings||[]).map(w=>`<p class="subtitle">${esc(w)}</p>`).join('')}
         ${r.case_id?`<a href="#case/${r.case_id}/overview/${r.snapshot_id}">增量证据 ↗</a>`:'<p>未返回记录，不能据此判断风险消除。</p>'}
@@ -225,6 +229,11 @@ export function createWatchUI({state,api,modal,closeModal,toast,setConfig,curren
       const content=board(next,!!state.account,filter);
       data=next;
       main.innerHTML=content;
+      if(state.watchSeed&&data.source){
+        modal('新建值守',watchForm(data));
+        document.getElementById('watch-target').value=state.watchSeed;
+        state.watchSeed='';
+      }
       if(focused?.dataset.action) {
         const match=[...main.querySelectorAll('[data-action]')].find(el=>el.dataset.action===focused.dataset.action &&
           el.dataset.id===focused.dataset.id && el.dataset.filter===focused.dataset.filter && el.dataset.day===focused.dataset.day);

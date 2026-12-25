@@ -41,6 +41,8 @@ def deliver(channel, url, stats):
                        (stats['new'], stats['repeat'], stats['changed']))
             if stats['partial']:
                 message += ' 本次存在数据覆盖缺口。'
+            if stats.get('intelligence_updates'):
+                message += ' 关联指标出现 %d 项情报变化。' % stats['intelligence_updates']
             if stats['after_action']:
                 message += ' 处置后仍有同类记录，请复核。'
         text = 'TraceLens · %s · %s' % (stats['task'], message)
@@ -114,4 +116,5 @@ class Notifications:
             return 'disabled'
         stats = {k: run[k] for k in ('new', 'repeat', 'changed', 'partial', 'failed', 'after_action')}
         stats['task'] = run['task_id'][:8]
+        stats['intelligence_updates'] = len(run.get('intel_changes', []))
         return 'sent' if deliver(item['channel'], url, stats) else 'failed'

@@ -14,9 +14,10 @@ import urllib.request
 
 
 class AppError(Exception):
-    def __init__(self, message, status=400):
+    def __init__(self, message, status=400, retryable=False):
         super().__init__(message)
         self.status = status
+        self.retryable = retryable
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -56,12 +57,13 @@ def sign_query(api_key, secret, timestamp):
             'sign': base64.urlsafe_b64encode(digest).decode().rstrip('=')}
 
 
-def request_json(url, body, headers=None, timeout=30):
+def request_json(url, body, headers=None, timeout=30, form=False):
     try:
         context = ssl.create_default_context(cafile=os.environ.get('TRACELENS_CA_FILE') or None)
         opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=context))
-        req = urllib.request.Request(url, data=json.dumps(body, ensure_ascii=False).encode(),
-                                     headers={'Content-Type': 'application/json', **(headers or {})}, method='POST')
+        data = urllib.parse.urlencode(body).encode() if form else json.dumps(body, ensure_ascii=False).encode()
+        mime = 'application/x-www-form-urlencoded' if form else 'application/json'
+        req = urllib.request.Request(url, data=data, headers={'Content-Type':mime, **(headers or {})}, method='POST')
         with opener.open(req, timeout=timeout) as response:
             raw = response.read(8 * 1024 * 1024 + 1)
             if len(raw) > 8 * 1024 * 1024:
@@ -70,9 +72,9 @@ def request_json(url, body, headers=None, timeout=30):
     except urllib.error.HTTPError as exc:
         messages = {401: '鉴权失败，请检查凭据。', 403: '访问被拒绝，请检查接口权限。',
                     404: '接口不存在，请检查平台版本与地址。', 429: '请求过于频繁，请稍后重试。'}
-        raise AppError(messages.get(exc.code, '远端返回 HTTP %s，请检查服务状态。' % exc.code), 502) from None
+        raise AppError(messages.get(exc.code, '远端返回 HTTP %s，请检查服务状态。' % exc.code), 502, retryable=exc.code in (502,503,504)) from None
     except (ssl.SSLError, urllib.error.URLError, OSError, socket.timeout):
-        raise AppError('连接失败：请检查地址、网络、证书和代理；内部 CA 可通过 TRACELENS_CA_FILE 配置。', 502) from None
+        raise AppError('连接失败：请检查地址、网络、证书和代理；内部 CA 可通过 TRACELENS_CA_FILE 配置。', 502, retryable=True) from None
     except (ValueError, UnicodeError):
         raise AppError('远端未返回有效 JSON，请检查地址是否指向正确的 API。', 502) from None
 
@@ -85,6 +87,7 @@ class TDPClient:
 
     def __init__(self, config):
         self.base = validate_url(config.get('tdp_url', ''), origin_only=True)
+        self.dispatch = config.get('_request')
         self.key = config.get('tdp_key', '')
         self.secret = config.get('tdp_secret', '')
         if not self.key or not self.secret:
@@ -93,8 +96,13 @@ class TDPClient:
     def call(self, operation, body):
         if operation not in self.PATHS:
             raise AppError('不支持该操作。')
+        if self.dispatch:
+            return self.dispatch(operation,lambda timeout:self._call(operation,body,timeout))
+        return self._call(operation,body,30)
+
+    def _call(self,operation,body,timeout):
         params = sign_query(self.key, self.secret, int(time.time()))
-        result = request_json(self.base + self.PATHS[operation] + '?' + urllib.parse.urlencode(params), body)
+        result = request_json(self.base + self.PATHS[operation] + '?' + urllib.parse.urlencode(params), body, timeout=timeout)
         if not isinstance(result, dict) or result.get('response_code') != 0:
             code = result.get('response_code', 'unknown') if isinstance(result, dict) else 'unknown'
             if not isinstance(code, int):

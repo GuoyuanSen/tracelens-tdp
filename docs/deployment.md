@@ -43,6 +43,19 @@ services:
       TRACELENS_CA_FILE: /etc/tracelens/upstream-ca.crt
 ```
 
+## 多实例与微步情报
+
+v0.7 的默认实例继续读取 `TEAM_TDP_URL`。若需要添加分支平台，请更新部署主机的 `.env`，为附加实例设置 HTTPS 根地址允许列表。使用自己的内网地址替换示例。
+
+```dotenv
+TEAM_TDP_URLS='["https://branch-a.intra.example.com","https://branch-b.intra.example.com"]'
+TEAM_THREATBOOK_ENABLED=0
+```
+
+重建服务后，用户可从数据源中心选择管理员允许的地址并设置自己的凭据。用户之间不会共享凭据、情报或查询额度。地址移出允许列表后，新请求将被拒绝，请手动选回其他实例。
+
+微步云情报默认关闭。管理员在获得使用和出站授权后可设 `TEAM_THREATBOOK_ENABLED=1`，重建应用容器。用户还需单独配置自己的 API Key，并确认每次外部查询。只允许访问 `api.threatbook.cn` 的固定查询接口，不需要对外开放额外的入站端口。详见[数据源与融合规则](intelligence.md)。
+
 ## 接入 MCP 客户端
 
 升级至 v0.5 时同时更新 `deploy/Caddyfile`、`compose.yaml` 和应用，重建网关和应用。`/mcp` 仅接受当前账号签发的独立 Bearer 令牌，Caddy 不将浏览器身份头传入此入口。其余站点和 `/api/mcp/*` 管理路径仍通过 Basic Auth 和应用会话保护。

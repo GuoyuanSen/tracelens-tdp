@@ -50,23 +50,35 @@ class Storage:
             data.update(self.managed)
         return data
 
-    def config(self):
+    def base_config(self):
         with self.lock:
             return {**self._read_config(), **self.overrides()}
 
+    def config(self):
+        base = self.base_config()
+        return self.sources.effective(base) if hasattr(self, 'sources') else base
+
     def public_config(self):
         config = self.config()
-        return {'mode': config.get('mode', 'live'), **{k: config.get(k, '') for k in FIELDS if k not in SECRETS and k != 'mode'},
+        locked = set(self.overrides())
+        selected = self.sources.selected() if hasattr(self, 'sources') else None
+        if selected and selected['id'] != 'primary':
+            locked.update(('tdp_url','tdp_key','tdp_secret'))
+        offline = bool(selected and self.sources.offline())
+        return {'offline':offline,'mode': config.get('mode', 'live'), 'instance':selected['name'] if selected else '默认 TDP', **{k: config.get(k, '') for k in FIELDS if k not in SECRETS and k != 'mode'},
                 **{k + '_set': bool(config.get(k)) for k in SECRETS},
-                'ready': config.get('mode') == 'demo' or all(config.get(k) for k in ('tdp_url', 'tdp_key', 'tdp_secret')),
-                'ai_ready': config.get('mode') != 'demo' and all(config.get(k) for k in ('ai_url', 'ai_model')),
-                'locked': list(self.overrides())}
+                'ready': config.get('mode') == 'demo' or not offline and all(config.get(k) for k in ('tdp_url', 'tdp_key', 'tdp_secret')),
+                'ai_ready': not offline and config.get('mode') != 'demo' and all(config.get(k) for k in ('ai_url', 'ai_model')),
+                'locked': sorted(locked)}
 
     def save_config(self, changes):
         with self.lock:
             if set(changes) - set(FIELDS) - {'clear_ai_key'}:
                 raise AppError('包含不支持的配置项。')
-            old = self.config()
+            if (hasattr(self, 'sources') and self.sources.selected()['id'] != 'primary'
+                    and any(k in changes for k in ('tdp_url','tdp_key','tdp_secret'))):
+                raise AppError('请从数据源中心管理当前实例。')
+            old = self.base_config()
             data = self._read_config()
             overrides = self.overrides()
             for key in FIELDS:
@@ -94,6 +106,10 @@ class Storage:
                     raise AppError('管理员尚未启用 TDP 连接，请先使用演练。')
                 if not merged['ai_url'] and changes.get('ai_key'):
                     raise AppError('管理员尚未启用模型服务。')
+            if hasattr(self, 'sources') and merged.get('tdp_url') and any(
+                    item['id'] != 'primary' and item['url'] and item['url'].lower()==merged['tdp_url'].lower()
+                    for item in self.sources.profiles().values()):
+                raise AppError('该地址已属于另一个 TDP 实例。')
             if merged.get('tdp_url') != old.get('tdp_url') and old.get('tdp_key'):
                 if not changes.get('tdp_key') or not changes.get('tdp_secret'):
                     raise AppError('更换 TDP 地址时，请重新填写该平台的 Key 和 Secret。')
@@ -122,18 +138,22 @@ class Storage:
             raise AppError('调查记录不存在。', 404)
         return enrich_case(json.loads(row[0]))
 
-    def list(self):
+    def list(self, source=None):
         entries = []
         with self.connect() as db:
-            rows = db.execute('SELECT document FROM cases ORDER BY updated_at DESC, rowid DESC LIMIT 200')
+            rows = db.execute('SELECT document FROM cases ORDER BY updated_at DESC, rowid DESC')
             for row in rows:
                 item = json.loads(row[0])
+                if source is not None and item['source']!=source:
+                    continue
                 entry = {k: item[k] for k in ('id', 'ip', 'title', 'status', 'created_at', 'updated_at', 'source')}
                 runs = [s for s in item['snapshots'] if s.get('agent_runs')]
                 if runs:
                     latest = max(runs, key=lambda s: s['agent_runs'][-1]['started_at'])
                     entry['agent_snapshot'] = latest['id']
                 entries.append(entry)
+                if len(entries)>=200:
+                    break
         return entries
 
     def new_case(self, ip, source, analysis):

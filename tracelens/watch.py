@@ -203,7 +203,8 @@ class Watch:
         task = {'id': uuid.uuid4().hex, 'target': case['ip'], 'source': case['source'], 'schedule': schedule,
                 'case_id': case['id'], 'snapshot_id': snap['id'], 'created': now, 'cursor': cursor,
                 'remediation_id': action['id'] if action else None, 'performed_at': action['performed_at'] if action else None,
-                'last': None, 'previous': None, 'failures': 0}
+                'last': None, 'previous': None, 'failures': 0,
+                'intel_state': self.app.intel.context(case['source'],analysis)['matches']}
         with self.storage.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             if db.execute("SELECT 1 FROM watch_tasks WHERE source=? AND target=? AND state!='ended'",
@@ -215,15 +216,19 @@ class Watch:
 
     def control(self, task_id, command, body):
         now = int(self.clock())
+        source = self.source()
+        configured = self.channels.public()['configured'] if command=='edit' else False
         with self.storage.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             state, due, expires, doc = self._task(db, task_id)
             if state == 'ended' or expires > now:
                 raise AppError('任务已结束或正在复查。', 409)
             task = json.loads(doc)
+            if task['source']!=source:
+                raise AppError('请先切回该任务的来源平台。',409)
             if command == 'edit':
                 schedule = options(body)
-                if schedule['notify'] and (task['source'].startswith('demo:') or not self.channels.public()['configured']):
+                if schedule['notify'] and (task['source'].startswith('demo:') or not configured):
                     raise AppError('请先配置真实环境通知渠道。')
                 task['schedule'] = schedule
                 due = next_run(schedule, now)
@@ -249,13 +254,18 @@ class Watch:
 
     def _claim(self, task_id, manual):
         now = int(self.clock())
+        # Resolve settings before reserving the SQLite writer, not from a nested connection.
+        source = self.source()
+        offline = self.app.sources.offline()
         with self.storage.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             state, due, expires, doc = self._task(db, task_id)
             task = json.loads(doc)
             if state != 'active' or expires > now or (not manual and due > now):
                 raise AppError('任务未启用、正在执行或尚未到期。', 409)
-            if not self.allowed() or task['source'] != self.source():
+            if task['source']!=DEMO_SOURCE and offline:
+                raise AppError('离线模式下已暂停真实平台复查。',409)
+            if not self.allowed() or task['source'] != source:
                 raise AppError('当前账号或数据源不可用。', 409)
             if now <= task['cursor'] + 1:
                 raise AppError('还没有新的可查时间段，请稍后再试。', 409)
@@ -312,7 +322,7 @@ class Watch:
             prior = db.execute('SELECT doc FROM watch_daily WHERE source=? AND day=? AND target=?', key).fetchone()
             totals = daily(([json.loads(prior[0])] if prior else []) + [run], key[1])['targets'][0]
             db.execute('INSERT OR REPLACE INTO watch_daily VALUES (?,?,?,?)', (*key, dumps(totals)))
-        if self.allowed() and self.source() == task['source']:
+        if self.allowed() and self.source() == task['source'] and (task['source']==DEMO_SOURCE or not self.app.sources.offline()):
             self._follow(task, run, child)
         return run
 
@@ -345,7 +355,15 @@ class Watch:
         memory = self.app.memory.recall(task['source'],analysis)
         run['history_hits'] = [s for s in memory['signals'] if s['possible_repeat']]
         run['history_warnings'] = memory['warnings']
-        run['attention'] = bool(run['history_hits'] or run['high'] or run['changed'] or run['repeat'] or run['after_action']
+        # Compare the same monitored indicators even when this window has no new logs.
+        rows=self.app.intel.context(task['source'],before)['matches']
+        prior={r['indicator']:r for r in task.get('intel_state',rows)}
+        current={r['indicator']:r for r in rows}
+        run['intel_changes']=[{'indicator':k,'before':prior.get(k,{}).get('verdict','unknown'),
+                               'after':current.get(k,{}).get('verdict','unknown')} for k in sorted(set(prior)|set(current))
+                              if prior.get(k)!=current.get(k)]
+        task['intel_state']=rows
+        run['attention'] = bool(run['intel_changes'] or run['history_hits'] or run['high'] or run['changed'] or run['repeat'] or run['after_action']
                                 or run['partial'] or run.get('missing_baseline') or analysis['summary']['remote']
                                 or analysis['summary']['success'])
         return analysis, comparison
@@ -375,6 +393,8 @@ class Watch:
             return
         now = int(self.clock())
         source = self.source()
+        if source!=DEMO_SOURCE and (self.app.sources.offline() or not self.app.sources.selected()['enabled']):
+            return
         with self.storage.connect() as db:
             rows = db.execute("""SELECT id FROM watch_tasks WHERE state='active' AND source=?
                 AND due<=? AND expires<=? ORDER BY due LIMIT 10""", (source, now, now)).fetchall()
@@ -407,9 +427,11 @@ class Watch:
         if self.worker:
             self.worker.join(timeout=1)
 
-    def history(self, task_id):
+    def history(self, task_id, source=None):
         with self.storage.connect() as db:
-            self._task(db, task_id)
+            task=self._task(db, task_id)
+            if source is not None and json.loads(task[3])['source']!=source:
+                raise AppError('请先切回该任务的来源平台。',409)
             rows = db.execute('SELECT doc FROM watch_runs WHERE task=? ORDER BY finished DESC,rowid DESC LIMIT 100',
                               (task_id,)).fetchall()
         return [json.loads(row[0]) for row in rows]
@@ -427,11 +449,14 @@ class Watch:
         now = int(self.clock())
         source = self.source()
         with self.storage.connect() as db:
-            tasks = self.tasks(db)
+            all_tasks = self.tasks(db)
+            tasks = [t for t in all_tasks if t['source']==source]
+            waiting = sum(1 for t in all_tasks if t['source']!=source and t['state']=='active')
             for task in tasks:
                 if task['last']:
                     row = db.execute('SELECT doc FROM watch_runs WHERE id=?', (task['last'],)).fetchone()
                     task['last'] = json.loads(row[0])
                     task['last'].pop('refs', None)
         trend = [self.brief(day_key(now - i * DAY)) for i in reversed(range(7))]
-        return {'now': now, 'source': source, 'tasks': tasks, 'trend': trend, 'channel': self.channels.public()}
+        return {'now':now, 'source':source, 'tasks':tasks, 'waiting':waiting, 'trend':trend,
+                'offline':source!=DEMO_SOURCE and self.app.sources.offline(), 'channel':self.channels.public()}

@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/watch.css">
   <link rel="stylesheet" href="/mcp.css">
   <link rel="stylesheet" href="/memory.css">
+  <link rel="stylesheet" href="/intel.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -20,20 +21,22 @@
         <a href="#overview" data-nav="overview">调查总览</a>
         <a href="#agent" data-nav="agent">自主调查</a>
         <a href="#watch" data-nav="watch">值守中心</a>
+        <a href="#intel" data-nav="intel">情报中心</a>
         <a href="#memory" data-nav="memory">知识库</a>
         <a href="#cases" data-nav="cases">调查档案</a>
         <a href="#mcp" data-nav="mcp">MCP 管理</a>
+        <a href="#sources" data-nav="sources">数据源</a>
         <a href="#settings" data-nav="settings">连接设置</a>
       </nav>
       <div class="bar-end">
-        <a id="connection-badge" href="#settings">未配置连接</a>
+        <a id="connection-badge" href="#sources">未配置连接</a>
         <button class="exit-demo" data-action="live-mode" hidden>退出演练</button>
         <span class="avatar" title="本地工作台">TL</span>
       </div>
     </div>
   </header>
   <main id="main" tabindex="-1"><div class="loading"><span class="spinner"></span>正在打开工作台…</div></main>
-  <footer><span>TraceLens for TDP · v0.6.0 · 非官方项目</span><span class="local-mark">本地版 · 只读查询</span></footer>
+  <footer><span>TraceLens for TDP · v0.7.0 · 非官方项目</span><span class="local-mark">本地版 · 只读查询</span></footer>
   <div id="toast" role="status" class="toast" hidden></div>
   <dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-content"></div></dialog>
 </body>

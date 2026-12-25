@@ -94,6 +94,7 @@ function stepView(step, index) {
   return `<li class="agent-step" id="step-${index}">
     <div class="agent-target"><strong class="ip">${esc(target)}</strong>
       ${badge(index ? '第 ' + step.depth + ' 层' : '起点')}
+      ${step.intelligence ? badge(step.intelligence.verdict==='conflict'?'情报冲突':'情报关联','orange') : ''}
       ${step.memory_matches?.length ? badge('历史事件关联','orange') : ''}
       ${step.ai_priority ? badge('AI 引用优先', 'blue') : ''}
       ${step.attention ? badge('优先核查', 'orange') : ''}

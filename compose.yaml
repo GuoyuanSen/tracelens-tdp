@@ -3,7 +3,7 @@ services:
     build: .
     restart: unless-stopped
     read_only: true
-    security_opt: [no-new-privileges:true]
+    security_opt: ["no-new-privileges:true"]
     tmpfs:
       - /tmp:mode=1777,size=64m
     environment:
@@ -11,6 +11,8 @@ services:
       TEAM_PORT: ${TEAM_PORT:-8443}
       TEAM_TDP_URL: ${TEAM_TDP_URL:-}
       TEAM_WATCH_HOOKS: ${TEAM_WATCH_HOOKS:-}
+      TEAM_TDP_URLS: ${TEAM_TDP_URLS:-}
+      TEAM_THREATBOOK_ENABLED: "${TEAM_THREATBOOK_ENABLED:-0}"
       TEAM_AI_URL: ${TEAM_AI_URL:-}
     volumes:
       - roster:/roster:ro

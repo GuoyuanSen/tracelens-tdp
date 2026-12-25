@@ -10,6 +10,7 @@ from .agent import snapshot_for
 from .demo import DEMO_SOURCE, DemoClient
 from .evidence import canonical_target
 from .investigation import analyze
+from .indicators import normalize
 from .tdp import AppError, TDPClient
 from .watch import day_key
 
@@ -20,7 +21,17 @@ WINDOW = {'hours': {'type': 'integer', 'minimum': 1, 'maximum': 168, 'descriptio
 CASE = {'case_id': IDENT, 'snapshot_id': IDENT}
 TARGET = {'target': {'type': 'string', 'minLength': 1, 'maxLength': 253,
                      'description': '精确 IP、完整域名，或同一令牌先前返回的对象代号'}}
+INTEL_TOOLS = {
+    'list_data_sources': ('列出当前来源可用的数据源类型，不返回地址或凭据', LIMIT, []),
+    'get_source_health': ('读取最近的连接状态，不发出测试请求',
+        {'source_id':{'type':'string','enum':['tdp','local','threatbook']}},['source_id']),
+    'lookup_indicator': ('在当前平台的本地库和缓存中精确查询 IP、域名或哈希', {**TARGET,**LIMIT},['target']),
+    'get_intelligence_history': ('查看指标历史判定与有效期', {**TARGET,**LIMIT},['target']),
+    'get_intelligence_conflicts': ('查看来源冲突、独立来源计数及历史研判提示', TARGET,['target']),
+    'get_indicator_relations': ('查看当前工作区内的关联档案和对象代号', {**TARGET,**LIMIT},['target']),
+}
 TOOLS = {
+    **INTEL_TOOLS,
     'search_similar_cases': ('查找可解释的相似历史快照，分数仅用于排序', {**CASE, **LIMIT}, ['case_id','snapshot_id']),
     'get_entity_memory': ('按 IP、域名或哈希查看历史活动和关联对象', {**TARGET, **LIMIT}, ['target']),
     'get_incident_history': ('查询对象涉及的有效人工确认事件', {**TARGET, **LIMIT}, ['target']),
@@ -110,7 +121,7 @@ class ToolCall:
         config = self.app.storage.config()
         if config.get('mode') == 'demo' or not self.principal['source']:
             raise AppError('真实数据授权不可用。')
-        client = TDPClient(config)
+        client = TDPClient(self.app.sources.bind(config))
         if client.base != self.principal['source']:
             raise AppError('来源已变化，请重新授权。')
         return client
@@ -226,9 +237,53 @@ class ToolCall:
         query = args.get('query','').casefold()
         return self.paged([e for e in projected if query in e.get('reviewed_summary','').casefold()])
 
+    def _intel(self,name,args,source):
+        if name in ('list_data_sources','get_source_health'):
+            if self.demo:
+                entries=[{'source_id':'local','enabled':True,'status':'demo'},
+                         {'source_id':'tdp','enabled':True,'status':'demo'}]
+            else:
+                entries=[]
+                for item in self.app.sources.public()['items']:
+                    if item['kind']=='tdp' and item['url']!=source:
+                        continue
+                    entries.append({'source_id':item['kind'],'enabled':item['enabled'],'ready':item['ready'],
+                                    'used':item['used'],'quota':item['prefs']['quota'],'last':item['last']})
+            if name=='list_data_sources':
+                return self.paged(entries)
+            item=next((x for x in entries if x['source_id']==args['source_id']),None)
+            if not item:
+                raise AppError('当前来源无此数据源。')
+            return item
+        target=args['target']
+        if re.fullmatch(r'(ip|domain)_[a-f0-9]{16}',target):
+            target=self.resolve(target)[0]
+        value,kind=normalize(target)
+        info=self.app.intel.lookup(source,value)
+        # Never pass through provider tags, file references, operator labels or endpoint URLs.
+        common={**pick(info,'verdict','priority','counts','expired','duplicates'),
+                'indicator_type':kind,'conflict':bool(info['conflicts'])}
+        if name=='get_indicator_relations':
+            rel=info['relations']
+            objects=[v for v in map(self.label,rel['related'][:self.limit]) if v]
+            return {'related':objects,'cases':rel['cases'],
+                    'timeline':[pick(t,'case_id','snapshot_id','time') for t in rel['timeline'][:self.limit]],
+                    'truncated':rel['truncated'] or len(rel['related'])>self.limit or rel['cases']>self.limit}
+        if name=='get_intelligence_conflicts':
+            return {**common,'reasons':info['conflicts'],'review_count':len(info['confirmations'])}
+        history=name=='get_intelligence_history'
+        rows=info['history'] if history else info['active']
+        result=self.paged([pick(row,'connector','verdict','confidence','first_seen','last_seen','expires_at',
+                                'captured','enabled') for row in rows])
+        if history and info['history_count']>self.limit:
+            result['truncated']=True
+        return {**common,**result}
+
     def _invoke(self, name, args):
         start = self.now - args.get('hours', min(self.policy['hours'], 24))*3600
         source = self.principal['source']
+        if name in INTEL_TOOLS:
+            return self._intel(name,args,source)
         if name in ('search_similar_cases','get_entity_memory','get_incident_history',
                     'compare_cases','search_knowledge','get_knowledge'):
             return self._memory(name,args,source)
@@ -259,7 +314,7 @@ class ToolCall:
             return self.summary(case, case['snapshots'][0])
         if name == 'search_cases':
             target = self.resolve(args['target'])[0] if 'target' in args else None
-            items = [c for c in self.app.storage.list() if c['source'] == source and (not target or c['ip'] == target)]
+            items = [c for c in self.app.storage.list(source) if c['source'] == source and (not target or c['ip'] == target)]
             result = self.paged(items)
             result['items'] = [{'case_id': c['id'], 'target': self.label(c['ip']),
                                 **pick(c,'status','updated_at','agent_snapshot')} for c in result['items']]

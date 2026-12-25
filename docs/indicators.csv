@@ -1,0 +1,6 @@
+indicator,source,origin,verdict,confidence,tags,evidence_refs,asset_importance
+c2-demo.example.com,模拟情报实验室,lab,malicious,91,演练|远控通信,TRAINING-01,high
+c2-demo.example.com,订阅镜像,lab,malicious,91,演练|转载,TRAINING-02,high
+c2-demo.example.com,业务授权清单,business,clean,85,待核实范围,TRAINING-03,normal
+203.0.113.40,内部复核,soc,suspicious,63,异常外连,TRAINING-04,unknown
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,样本复核,soc,suspicious,70,演练哈希,TRAINING-05,unknown

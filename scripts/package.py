@@ -6,8 +6,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.search(r"__version__ = '([^']+)'", (ROOT / 'tracelens/__init__.py').read_text()).group(1)
 COMMON = [
-    'README.md', 'docs/memory.md', 'docs/memory-v0.6.png', 'docs/mcp.md', 'docs/mcp-v0.5.png', 'docs/watch.md', 'docs/watch-v0.4.png', 'docs/agent-v0.3.png', 'docs/architecture.md', 'docs/demo-case.md', 'docs/deployment.md',
-    'tracelens/__init__.py', 'tracelens/agent.py', 'tracelens/memory.py', 'tracelens/memory_index.py',
+    'README.md', 'docs/intelligence.md','docs/intelligence-v0.7.png','docs/indicators.csv', 'docs/memory.md', 'docs/memory-v0.6.png', 'docs/mcp.md', 'docs/mcp-v0.5.png', 'docs/watch.md', 'docs/watch-v0.4.png', 'docs/agent-v0.3.png', 'docs/architecture.md', 'docs/demo-case.md', 'docs/deployment.md',
+    'tracelens/__init__.py', 'tracelens/agent.py', 'tracelens/connectors.py', 'tracelens/indicators.py', 'tracelens/intelligence.py',
+    'tracelens/static/intel.js', 'tracelens/static/intel.css', 'tracelens/memory.py', 'tracelens/memory_index.py',
     'tracelens/static/memory.css','tracelens/static/memory.js', 'tracelens/mcp_gateway.py', 'tracelens/mcp_protocol.py',
     'tracelens/mcp_tools.py', 'tracelens/static/mcp.css', 'tracelens/static/mcp.js', 'tracelens/watch.py', 'tracelens/notify.py',
     'tracelens/static/watch.js', 'tracelens/static/watch.css', 'tracelens/ai.py', 'tracelens/demo.py',
