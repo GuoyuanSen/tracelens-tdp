@@ -1,6 +1,8 @@
 import {esc,stamp,badge,icon} from './ui.js';
 
 const labels={
+  list_playbooks:'剧本列表',get_playbook:'剧本结构',validate_playbook:'剧本校验',run_playbook:'启动剧本',
+  get_playbook_status:'剧本进度',get_playbook_steps:'剧本步骤',get_playbook_report:'剧本报告',stop_playbook:'停止剧本',
   get_investigation_score:'调查质量',get_evaluation_details:'评分依据',get_replay_timeline:'回放时间线',
   get_replay_step:'步骤摘要',list_evaluation_cases:'评测案例',get_model_comparison:'效果对比',
   get_agent_performance:'角色表现',get_quality_trends:'质量趋势',
@@ -63,7 +65,7 @@ function connect(data,client) {
     <aside class="panel"><div class="panel-header"><h2>首次接入</h2>${icon('shield')}</div>
       <ol class="mcp-steps">
         <li>先在 <button data-action="mcp-tab" data-key="debug">在线调试</button> 中试跑合成案例，调试不会读取真实平台。</li>
-        <li>启用 MCP，在 <button data-action="mcp-tab" data-key="policy">权限设置</button> 选择工具和查询上限。新工作区默认选择 59 个只读工具。</li>
+        <li>启用 MCP，在 <button data-action="mcp-tab" data-key="policy">权限设置</button> 选择工具和查询上限。新工作区默认选择 65 个只读工具。</li>
         <li>创建客户端专用令牌，保存配置，在客户端刷新工具列表。</li>
       </ol>
       <div class="mcp-example">可以这样问<p>用 TraceLens 查看今天的值守简报，列出需要复核的对象和证据档案。</p></div>
@@ -100,7 +102,7 @@ function tokens(data) {
     <div class="panel-body"><p class="subtitle">每个客户端单独配置。令牌仅在创建时显示一次，撤销后无法再次使用。${data.policy.enabled?'':'请先启用 MCP。'}</p></div>
     ${data.tokens.length?`<div class="table-wrap"><table><thead><tr><th>客户端</th><th>权限上限</th><th>有效期至</th><th>最近访问</th><th>状态</th><th></th></tr></thead>
       <tbody>${data.tokens.map(t=>`<tr><td>${esc(t.name)}<small class="cell-secondary">${t.id.slice(0,8)}</small></td>
-      <td>${t.mode==='demo'?'合成演练':t.unmasked?'真实 · 可见地址':'真实 · 脱敏'} · ${t.writes?'允许调查':'只读'}${t.collab_start?' · 协同启动':''}${t.collab_stop?' · 协同停止':''}</td>
+      <td>${t.mode==='demo'?'合成演练':t.unmasked?'真实 · 可见地址':'真实 · 脱敏'} · ${t.writes?'允许调查':'只读'}${t.collab_start?' · 协同启动':''}${t.collab_stop?' · 协同停止':''}${t.playbook_start?' · 剧本启动':''}${t.playbook_stop?' · 剧本停止':''}</td>
       <td>${stamp(t.expires)}</td><td>${t.seen?stamp(t.seen):'尚未访问'}</td>
       <td>${t.revoked?badge('已撤销'):t.active?badge('有效','green'):badge('已过期','orange')}</td>
       <td>${t.active?`<button class="button small stop" data-action="mcp-revoke" data-id="${t.id}">撤销</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:
@@ -119,6 +121,8 @@ function tokenForm(data) {
     <label class="check"><input type="checkbox" name="writes" ${writes?'':'disabled'}>允许写入工具新增调查档案</label>
     <label class="check"><input type="checkbox" name="collab_start" ${data.policy.tools.includes('start_collaborative_investigation')?'':'disabled'}>额外允许启动协同调查</label>
     <label class="check"><input type="checkbox" name="collab_stop" ${data.policy.tools.includes('stop_collaborative_investigation')?'':'disabled'}>额外允许停止本令牌启动的协同调查</label>
+    <label class="check"><input type="checkbox" name="playbook_start" ${data.policy.tools.includes('run_playbook')?'':'disabled'}>允许用当前已发布且启用的剧本版本分析已存快照</label>
+    <label class="check"><input type="checkbox" name="playbook_stop" ${data.policy.tools.includes('stop_playbook')?'':'disabled'}>允许停止本令牌启动的剧本</label>
     <div id="mcp-live-grant" hidden>
       <div class="callout warning">工具返回内容可能传到外部 AI 服务。请核实接收方与组织的数据使用政策。</div>
       <label class="check"><input type="checkbox" name="consent">授权此客户端处理 ${esc(data.live_source)} 的真实数据摘要</label>
@@ -225,7 +229,7 @@ export function createMcpUI({api,modal,toast}) {
         await show();toast('权限已保存，请在客户端刷新工具列表。');
       }
       if(form.id==='mcp-token'){
-        const result=await api('/api/mcp/tokens',{name:v.name,mode:v.mode,days:+v.days,writes:v.writes==='on',collab_start:v.collab_start==='on',collab_stop:v.collab_stop==='on',
+        const result=await api('/api/mcp/tokens',{name:v.name,mode:v.mode,days:+v.days,writes:v.writes==='on',collab_start:v.collab_start==='on',collab_stop:v.collab_stop==='on',playbook_start:v.playbook_start==='on',playbook_stop:v.playbook_stop==='on',
           consent:v.consent==='on',show_targets:v.show_targets==='on'});
         if(!current()||!form.isConnected) return;
         modal('请立即保存令牌',`<p>仅显示一次。请在客户端安全设置此值，不要发给模型。</p>

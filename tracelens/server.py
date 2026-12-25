@@ -15,6 +15,7 @@ from .adviser import Adviser
 from .profiles import Profiles
 from .models import Models
 from .evaluation import Evaluation
+from .workflow import Workflows
 from .exchange import Exchange
 from .graph import Graph
 from .telemetry import Telemetry
@@ -51,6 +52,9 @@ FILES = {'/': ('index.html', 'text/html; charset=utf-8'),
          '/mcp.css': ('mcp.css', 'text/css; charset=utf-8'),
          '/watch.js': ('watch.js', 'text/javascript; charset=utf-8'),
          '/watch.css': ('watch.css', 'text/css; charset=utf-8'),
+         '/playbooks.js': ('playbooks.js', 'text/javascript; charset=utf-8'),
+         '/canvas.js': ('canvas.js', 'text/javascript; charset=utf-8'),
+         '/playbooks.css': ('playbooks.css', 'text/css; charset=utf-8'),
          '/evaluation.js': ('evaluation.js', 'text/javascript; charset=utf-8'),
          '/evaluation.css': ('evaluation.css', 'text/css; charset=utf-8'),
          '/management.js': ('management.js', 'text/javascript; charset=utf-8'),
@@ -87,6 +91,7 @@ class Application:
         self.profiles = Profiles(self)
         self.adviser = Adviser(self)
         self.collab = Collaboration(self)
+        self.workflows = Workflows(self)
         self.evaluation = Evaluation(self)
 
     def client(self):
@@ -126,6 +131,8 @@ class Application:
                                           refs if refs is not None else relation['evidence'])
 
     def get(self, path):
+        if path=='/api/playbooks':
+            return self.workflows.dashboard(self.intel.scope())
         if path=='/api/evaluation':
             return self.evaluation.dashboard(self.intel.scope())
         if path=='/api/management':
@@ -133,7 +140,10 @@ class Application:
         if path=='/api/collab':
             return {'runs':self.collab.recent(self.watch.source())}
         if path.startswith('/api/collab/'):
-            return self.collab.get(self.watch.source(),path.split('/')[-1])
+            run=self.collab.get(self.watch.source(),path.split('/')[-1])
+            if run.get('playbook'):
+                raise AppError('请从剧本执行中心查看该轮次。',409)
+            return run
         if path == '/api/sources':
             return {**self.sources.public(),'scope':self.intel.scope()}
         if path == '/api/exchange':
@@ -158,7 +168,7 @@ class Application:
             entries=self.storage.list(scope)
             with self.storage.connect() as db:
                 latest=dict(db.execute('''SELECT cid,id FROM collaborations WHERE rowid IN
-                    (SELECT MAX(rowid) FROM collaborations WHERE scope=? GROUP BY cid)''',(scope,)))
+                    (SELECT MAX(rowid) FROM collaborations WHERE scope=? AND id NOT IN (SELECT id FROM playbook_runs) GROUP BY cid)''',(scope,)))
             for entry in entries:
                 if entry['id'] in latest:
                     entry['collab_run']=latest[entry['id']]
@@ -171,6 +181,7 @@ class Application:
                 snap = snapshot_for(case, bits[4])
                 return {'runs': snap.get('agent_runs', [])}
             if len(bits) == 3:
+                case['playbook_runs']=self.workflows.recent(case['source'],case['id'])
                 return case
             if len(bits) == 4 and bits[3] == 'export':
                 snap = case['snapshots'][-1]
@@ -192,6 +203,8 @@ class Application:
         raise AppError('资源不存在。', 404)
 
     def post(self, path, body):
+        if path.startswith('/api/playbooks/'):
+            return self.workflows.dispatch(path.split('/')[-1],body)
         if path.startswith('/api/evaluation/'):
             return self.evaluation.dispatch(path.split('/')[-1],body)
         if path.startswith('/api/management/'):
@@ -200,6 +213,8 @@ class Application:
             action=path.split('/')[-1]
             scope=self.watch.source()
             key=body.get('run_id')
+            if key and self.collab.get(scope,key).get('playbook'):
+                raise AppError('请使用剧本执行中心控制此任务。',409)
             if action in ('pause','resume','stop'):
                 return self.collab.control(scope,key,action)
             if action=='retry':

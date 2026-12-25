@@ -3,7 +3,7 @@ import {esc,icon,badge,stamp} from './ui.js';
 const $=id=>document.getElementById(id);
 const pages={review:'调查质量',replay:'任务回放',compare:'效果对比',cases:'评测案例库',stats:'表现与趋势'};
 const kinds={team:'团队',role:'角色',model:'模型',prompt:'提示词'};
-const modes={quick:'快速',standard:'标准',deep:'深度'};
+const modes={playbook:'剧本',quick:'快速',standard:'标准',deep:'深度'};
 const rating={supported:'证据支持',suspicious:'可疑迹象',insufficient:'证据不足',conflicted:'证据冲突'};
 const tones={conflicted:'orange',suspicious:'orange',supported:'green',insufficient:'outline'};
 const states={running:'执行中',waiting:'等待',awaiting:'补证中',failed:'失败',skipped:'跳过',finished:'完成',partial:'部分完成',stopped:'已停止',interrupted:'中断',paused:'已暂停'};
@@ -44,8 +44,8 @@ function dashboard(info){
     <div class="actions">${done.length?`<a class="button primary" href="#evaluation/review/${done[0].id}">查看最近评估 →</a>`:''}
       <a class="button" href="#collab">协同调查</a></div></section>
     <section class="panel"><div class="panel-header"><h2>近期调查</h2><small>当前平台 · 最近 20 轮</small></div>
-      ${info.runs.map(r=>`<div class="ev-run"><div><a class="ip" href="#collab/${r.id}">${esc(r.target)}</a>
-      <small>${stamp(r.started_at)} · ${modes[r.mode]} · ${states[r.status]||'进行中'}</small></div>
+      ${info.runs.map(r=>`<div class="ev-run"><div><a class="ip" href="#${r.playbook?'playbooks/run':'collab'}/${r.id}">${esc(r.playbook?r.book_name+' · '+r.target:r.target)}</a>
+      <small>${stamp(r.started_at)} · ${r.dry?'剧本试跑':modes[r.mode]} · ${states[r.status]||'进行中'}</small></div>
       ${registered(r)?`<div>${shown(r.score,r.basis==='labelled'?'人工标注':'过程检查')}</div>
         <small>可评权重 ${r.weight}%</small><div class="actions"><a class="button small" href="#evaluation/review/${r.id}">评估详情</a>
         <a class="button small" href="#evaluation/replay/${r.id}">${r.legacy?'有限回放':'回放调查'} →</a></div>`:'<small>结束后生成评估</small>'}</div>`).join('')||
@@ -54,9 +54,9 @@ function dashboard(info){
 function reviewView(r){
   const q=r.quality,run=r.run;
   return `<section class="panel ev-intro"><div><h2 class="ip">${esc(run.target)}</h2>
-    <small>${q.basis==='labelled'?'已按人工标注核对':'未标注 · 仅评过程'} · ${modes[run.mode]}调查 · ${states[run.status]}</small></div>
-    <div class="actions"><a href="#collab/${run.id}" class="button small">原调查</a>
-      ${['finished','partial'].includes(run.status)?btn('curate','审核并存为案例'):''}
+    <small>${q.basis==='labelled'?(run.dry?'已按案例标注核对':'已按人工标注核对'):'未标注 · 仅评过程'} · ${modes[run.mode]}调查 · ${states[run.status]}</small></div>
+    <div class="actions"><a href="#${run.playbook?'playbooks/run':'collab'}/${run.id}" class="button small">原调查</a>
+      ${!run.dry&&['finished','partial'].includes(run.status)?btn('curate','审核并存为案例'):''}
       <a href="#evaluation/replay/${run.id}" class="button primary">回放调查 →</a></div></section>
     <div class="ev-metrics panel">${metric('可评项折算分',val(q.score))}${metric('可评权重',pct(q.weight))}
     ${metric('有效引用',pct(q.citation_rate))}${metric('关键事实覆盖',pct(q.fact_rate))}${metric('追加查询',run.used+' / '+run.budget)}</div>
@@ -92,7 +92,7 @@ function frameMap(frame){
 function replayView(r){
   const plan=r.timeline,steps=plan.items;
   return `<section class="panel ev-intro"><div><h2 class="ip">${esc(r.run.target)}</h2><small>${plan.legacy?'旧版有限回放 · 仅有历史日志和最终摘要':'调查执行顺序 · 使用留存证据，不重新查询平台或模型'}</small></div>
-    <div class="actions">${badge(steps.length+' 步','blue')}<a href="#evaluation/review/${r.run.id}" class="button small">质量评估</a><a href="#collab/${r.run.id}" class="button small">原调查</a></div></section>
+    <div class="actions">${badge(steps.length+' 步','blue')}<a href="#evaluation/review/${r.run.id}" class="button small">质量评估</a><a href="#${r.run.playbook?'playbooks/run':'collab'}/${r.run.id}" class="button small">原调查</a></div></section>
     <section class="panel ev-player">
       <div class="actions">${btn('prev','‹ 上一步')}${btn('play','播放','','small primary')}${btn('next','下一步 ›')}
        <select id="ev-speed" aria-label="播放倍速"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></div>

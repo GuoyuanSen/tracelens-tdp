@@ -18,7 +18,7 @@ def check(command):
     with tempfile.TemporaryDirectory() as directory:
         app = Application(Storage(directory))
         app.mcp.configure({**app.mcp.policy(), 'enabled':True, 'tools':list(TOOLS)})
-        key = app.mcp.issue({'name':'Desktop check', 'mode':'demo', 'writes':True, 'days':1, 'collab_start':True, 'collab_stop':True})
+        key = app.mcp.issue({'name':'Desktop check', 'mode':'demo', 'writes':True, 'days':1, 'collab_start':True, 'collab_stop':True,'playbook_start':True,'playbook_stop':True})
         env = {k:v for k,v in os.environ.items() if not k.startswith('TRACELENS_')}
         env['TRACELENS_MCP_TOKEN'] = key['token']
         example=app.memory.example(DEMO_SOURCE)
@@ -42,11 +42,13 @@ def check(command):
         items.append({'id':8,'method':'tools/call','params':{'name':'list_agents','arguments':{}}})
         items.append({'id':9,'method':'tools/call','params':{'name':'get_agent_team','arguments':{'team_id':'standard'}}})
         items.append({'id':10,'method':'tools/call','params':{'name':'list_evaluation_cases','arguments':{}}})
+        items.append({'id':11,'method':'tools/call','params':{'name':'validate_playbook',
+                      'arguments':{'playbook_id':'outbound'}}})
         data = ''.join(json.dumps({'jsonrpc':'2.0', **item}) + '\n' for item in items)
         result = subprocess.run([*command, '--mcp', '--data-dir', directory], input=data.encode(),
                                 stdout=subprocess.PIPE, env=env, timeout=45, check=True)
         replies = [json.loads(line) for line in result.stdout.splitlines()]
-        if [r['id'] for r in replies] != [1,2,3,4,5,6,7,8,9,10]:
+        if [r['id'] for r in replies] != [1,2,3,4,5,6,7,8,9,10,11]:
             raise RuntimeError('Unexpected JSON-RPC framing')
         if {t['name'] for t in replies[1]['result']['tools']} != set(TOOLS):
             raise RuntimeError('Incomplete MCP catalog')
@@ -64,6 +66,8 @@ def check(command):
             raise RuntimeError('Missing team template')
         if len(replies[9]['result']['structuredContent']['items'])!=12:
             raise RuntimeError('Missing synthetic benchmarks')
+        if not replies[10]['result']['structuredContent']['valid']:
+            raise RuntimeError('Invalid playbook')
         host = replies[2]['result']['structuredContent']
         if host['mode'] != 'demo' or not host['refs']:
             raise RuntimeError('Demo query failed')

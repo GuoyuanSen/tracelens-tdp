@@ -43,7 +43,7 @@ class Evaluation:
         return unpack(row[0])
 
     def curate(self,scope,run,body):
-        if (run['status'] not in ('finished','partial') or body.get('confirm') is not True or
+        if (run.get('dry') or run['status'] not in ('finished','partial') or body.get('confirm') is not True or
                 identity(run)!=body.get('signature')):
             raise AppError('请审核当前已结束的调查及证据，核对后再次确认。',409)
         keys=body.get('refs')
@@ -94,6 +94,9 @@ class Evaluation:
             if team and tid!=team:
                 continue
             run=json.loads(detail)
+            # Trials use frozen cases. Node IDs are user-defined and are not agent IDs.
+            if run.get('dry') or (run.get('playbook') and role):
+                continue
             if role and role not in run['tasks']:
                 continue
             if model and not any(a.get('model_id')==model for a in run['advice'].values()):
@@ -101,6 +104,8 @@ class Evaluation:
             q=json.loads(doc)
             key=(time.strftime('%Y-%m-%d',time.gmtime(at+28800)),q['version'],tuple(q['signature']),tid,run['mode'])
             daily.setdefault(key,[]).append(q['score'])
+            if run.get('playbook'):
+                continue
             for k,t in run['tasks'].items():
                 if (role and k!=role) or (model and run['advice'].get(k,{}).get('model_id')!=model):
                     continue
@@ -124,7 +129,7 @@ class Evaluation:
         return {'daily':buckets,'agents':list(agents.values()),'limited':len(rows)==500}
 
     def dashboard(self,scope):
-        runs=self.app.collab.recent(scope)
+        runs=self.app.collab.recent(scope,flows=True)
         with self.store.connect() as db:
             for r in runs:
                 current=self.app.collab.get(scope,r['id'],db)
@@ -156,7 +161,7 @@ class Evaluation:
                 if action=='step':
                     return replay.step(db,scope,run,body.get('seq'))
                 plan=replay.timeline(db,scope,run)
-            return {'run':select(run,'id','target','mode','case_id','snapshot_id','status','time_from','time_to',
+            return {'run':select(run,'id','target','mode','playbook','book_name','dry','case_id','snapshot_id','status','time_from','time_to',
                                  'findings','evidence','used','budget','reason'),
                     'quality':self.evaluate(scope,run),'timeline':plan}
         if action in ('compare','comparison','execute','preview','vote','reveal','skip'):

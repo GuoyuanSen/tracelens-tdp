@@ -125,8 +125,10 @@ class Collaboration:
                 run['status']='pausing'
         return run
 
-    def recent(self,scope,cid=None,sid=None):
+    def recent(self,scope,cid=None,sid=None,flows=False):
         query='SELECT id FROM collaborations WHERE scope=?'
+        if not flows:
+            query+=' AND id NOT IN (SELECT id FROM playbook_runs)'
         args=[scope]
         if cid:
             query+=' AND cid=? AND sid=?'
@@ -138,6 +140,8 @@ class Collaboration:
                 run=self.get(scope,key,db)
                 result.append({k:run[k] for k in ('id','case_id','snapshot_id','mode','status','started_at',
                                                   'target','used','budget','reason')})
+                if run.get('playbook'):
+                    result[-1].update(playbook=True,book_name=run['book_name'],dry=run['dry'])
             return result
 
     def start(self,case,snap,mode='standard',owner='web',limit=8,authorize=None,approval=None,team='standard'):

@@ -39,6 +39,8 @@ class Gateway:
                     created INTEGER NOT NULL, revoked INTEGER, seen INTEGER, unmasked INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS mcp_collab_access (
                     id TEXT PRIMARY KEY, can_start INTEGER NOT NULL, can_stop INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS mcp_playbook_access (
+                    id TEXT PRIMARY KEY, can_start INTEGER NOT NULL, can_stop INTEGER NOT NULL, books TEXT);
                 CREATE TABLE IF NOT EXISTS mcp_audit (id INTEGER PRIMARY KEY, at INTEGER NOT NULL,
                     actor TEXT NOT NULL, transport TEXT NOT NULL, tool TEXT NOT NULL, status TEXT NOT NULL, ms INTEGER);
                 CREATE INDEX IF NOT EXISTS mcp_time ON mcp_audit(at);
@@ -102,6 +104,13 @@ class Gateway:
         unmasked = mode == 'live' and not policy['mask']
         if unmasked and body.get('show_targets') is not True:
             raise AppError('请明确确认允许客户端读取完整 IP 和域名。')
+        pb_start=body.get('playbook_start',False)
+        pb_stop=body.get('playbook_stop',False)
+        for permitted,name_tool in ((pb_start,'run_playbook'),(pb_stop,'stop_playbook')):
+            if type(permitted) is not bool or (permitted and (not writes or name_tool not in policy['tools'])):
+                raise AppError('请检查剧本工具及令牌写入授权。',403)
+        books={x['id']:x['version'] for x in self.app.workflows.library.list(source)
+               if x['enabled'] and x['version']} if pb_start else {}
         key = uuid.uuid4().hex
         token = 'tlm5.%s.%s.%s' % (self.account, key, secrets.token_urlsafe(32))
         digest = hashlib.sha256(token.encode()).hexdigest()
@@ -110,6 +119,7 @@ class Gateway:
             db.execute('INSERT INTO mcp_tokens VALUES (?,?,?,?,?,?,?,NULL,NULL,?)',
                        (key, digest, name.strip(), source, writes, now + days * 86400, now, unmasked))
             db.execute('INSERT INTO mcp_collab_access VALUES (?,?,?)',(key,can_start,can_stop))
+            db.execute('INSERT INTO mcp_playbook_access VALUES (?,?,?,?)',(key,pb_start,pb_stop,json.dumps(books)))
         return {'token': token, 'id': key, 'expires': now + days * 86400}
 
     def revoke(self, key):
@@ -142,6 +152,11 @@ class Gateway:
             if not cursor.rowcount:
                 raise AppError('MCP 令牌已撤销。', 401)
             expiry = row[4]
+            rights=db.execute('SELECT can_start,can_stop,books FROM mcp_playbook_access WHERE id=?',
+                              (match[2],)).fetchone() or (0,0,'{}')
+            for enabled,name in zip(rights,('run_playbook','stop_playbook')):
+                if not enabled and name in policy['tools']:
+                    policy['tools'].remove(name)
             grants=db.execute('SELECT can_start,can_stop FROM mcp_collab_access WHERE id=?',(match[2],)).fetchone()
             for allowed,tool in zip(grants or (False,False),(START_TEAM,STOP_TEAM)):
                 if not allowed and tool in policy['tools']:
@@ -149,7 +164,7 @@ class Gateway:
         if not row[2]:
             policy['tools'] = [name for name in policy['tools'] if name not in WRITES]
         policy['mask'] = policy['mask'] or not row[3]
-        return policy, {'id': match[2], 'digest': row[0], 'source': row[1], 'expires': expiry}
+        return policy, {'id': match[2], 'digest': row[0], 'source': row[1], 'expires': expiry,'books':json.loads(rights[2])}
 
     def may_continue(self, principal, hours, budget, tool='start_investigation'):
         if principal['id'] == 'preview':
@@ -162,6 +177,9 @@ class Gateway:
                 not policy['live'] or self.live_source() != principal['source']):
             return False
         with self.storage.connect() as db:
+            if tool=='run_playbook' and not db.execute('SELECT 1 FROM mcp_playbook_access WHERE id=? AND can_start=1',
+                                                    (principal['id'],)).fetchone():
+                return False
             if tool==START_TEAM and not db.execute('SELECT 1 FROM mcp_collab_access WHERE id=? AND can_start=1',
                                                    (principal['id'],)).fetchone():
                 return False
@@ -228,6 +246,15 @@ class Gateway:
         args = body.get('arguments')
         if args is None:
             args = {}
+            if name in ('get_playbook','validate_playbook','run_playbook'):
+                args={'playbook_id':'outbound'}
+                if name=='run_playbook':
+                    args.update(case_id=case['id'],snapshot_id=snap['id'])
+            if name in ('get_playbook_status','get_playbook_steps','get_playbook_report','stop_playbook'):
+                runs=sample.workflows.recent(DEMO_SOURCE)
+                if not runs:
+                    raise AppError('请先调试 run_playbook。')
+                args={'run_id':runs[0]['id']}
             if name in ('get_investigation_score','get_evaluation_details','get_replay_timeline','get_replay_step'):
                 runs=sample.collab.recent(DEMO_SOURCE)
                 if not runs:
@@ -286,7 +313,7 @@ class Gateway:
                 args['target'] = '192.0.2.10' if name == 'investigate_host' else 'c2-demo.example.com'
         policy = {**DEFAULTS, 'tools': list(TOOLS)}
         result = self.invoke(policy, {'id':'preview','source':DEMO_SOURCE}, 'preview', name, args)
-        if name in ('start_collaborative_investigation','stop_collaborative_investigation'):
+        if name in ('start_collaborative_investigation','stop_collaborative_investigation','run_playbook','stop_playbook'):
             deadline=time.monotonic()+5
             while time.monotonic()<deadline:
                 with sample.storage.connect() as db:
@@ -306,7 +333,9 @@ class Gateway:
                       for key,name,source,writes,expires,created,seen,revoked,unmasked in db.execute(
                       'SELECT id,name,source,writes,expires,created,seen,revoked,unmasked FROM mcp_tokens ORDER BY rowid DESC')]
             grants={key:(bool(start),bool(stop)) for key,start,stop in db.execute('SELECT * FROM mcp_collab_access')}
+            permissions={key:(bool(a),bool(b)) for key,a,b in db.execute('SELECT id,can_start,can_stop FROM mcp_playbook_access')}
             for t in tokens:
+                t['playbook_start'],t['playbook_stop']=permissions.get(t['id'],(False,False))
                 t['collab_start'],t['collab_stop']=grants.get(t['id'],(False,False))
             audit = [{'at': at, 'actor': actor, 'transport': transport, 'tool': tool, 'status': status, 'ms': ms}
                      for at,actor,transport,tool,status,ms in db.execute(

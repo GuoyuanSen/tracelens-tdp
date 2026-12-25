@@ -101,6 +101,17 @@ def check_package(server, url):
                     run=request('/api/collab/'+run['id'])
                 if run['status']!='finished' or run['tasks'][profile['id']]['depends']!=['network']:
                     raise RuntimeError('Packaged team plan failed')
+                catalog=request('/api/playbooks')
+                if len(catalog['books'])!=10:
+                    raise RuntimeError('Missing playbook templates')
+                params={'scope':catalog['scope'],'id':'outbound','sample':'timing'}
+                flow=request('/api/playbooks/start',params)
+                deadline=time.monotonic()+15
+                while flow['status']=='running' and time.monotonic()<deadline:
+                    time.sleep(.05)
+                    flow=request('/api/playbooks/run',dict(scope=catalog['scope'],run_id=flow['id']))
+                if flow['status']!='finished' or not any(step['branch']=='yes' for step in flow['outputs'].values()):
+                    raise RuntimeError('Packaged playbook execution failed')
                 if request('/api/memory/overview', {})['cases'] < 2:
                     raise RuntimeError('Packaged memory index failed')
                 if not history or not history[0]['after_action']:

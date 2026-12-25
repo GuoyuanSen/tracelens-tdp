@@ -36,8 +36,10 @@ def select(d,*keys):
 
 
 def frame(run):
-    out=select(run,'status','reason','used','budget','remaining','target','mode','time_from','time_to','gaps',
+    out=select(run,'playbook','book_name','book_version','status','reason','used','budget','remaining','target','mode','time_from','time_to','gaps',
                'case_id','snapshot_id','conflicts','coverage','quality','reviews')
+    if run.get('playbook'):
+        out['branches']={k:v['branch'] for k,v in run['outputs'].items()}
     out['tasks']={k:select(t,'name','attempts','depends','status','summary','at') for k,t in run['tasks'].items()}
     out['findings']=[select(f,'role','code','text','status','support','against','next') for f in run['findings']]
     out['steps']=[select(s,'case_id','snapshot_id','target','events','error','why','depth','requested_by')

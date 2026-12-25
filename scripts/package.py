@@ -6,6 +6,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.search(r"__version__ = '([^']+)'", (ROOT / 'tracelens/__init__.py').read_text()).group(1)
 COMMON = [
+    'tracelens/playbooks.py','tracelens/workflow.py','tracelens/workflow_steps.py',
+    'tracelens/static/playbooks.js','tracelens/static/playbooks.css','tracelens/static/canvas.js',
+    'docs/playbooks.md','docs/playbooks-v0.9.png',
     'tracelens/evaluation.py','tracelens/replay.py','tracelens/quality.py','tracelens/comparison.py',
     'tracelens/benchmarks.py','tracelens/static/evaluation.js','tracelens/static/evaluation.css',
     'docs/evaluation.md','docs/evaluation-v0.8.2.png','docs/v1-release-plan.md',

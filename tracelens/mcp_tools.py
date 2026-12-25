@@ -17,7 +17,7 @@ from .tdp import AppError, TDPClient
 from .watch import day_key
 
 WRITES = {'investigate_host', 'investigate_domain', 'start_investigation',
-          'start_collaborative_investigation','stop_collaborative_investigation'}
+          'start_collaborative_investigation','stop_collaborative_investigation','run_playbook','stop_playbook'}
 IDENT = {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}
 LIMIT = {'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50, 'description': '最多返回的记录数'}}
 WINDOW = {'hours': {'type': 'integer', 'minimum': 1, 'maximum': 168, 'description': '最近几小时，默认不超过 24 小时'}}
@@ -69,6 +69,18 @@ MANAGEMENT_TOOLS={
     'get_model_usage':('查看 UTC+8 当日模型用量摘要',LIMIT,[]),
 }
 RUN = {'run_id':IDENT}
+PLAY = {'playbook_id':PROFILE_ID,'version':{'type':'integer','minimum':1,'maximum':1000000}}
+PLAYBOOK_TOOLS={
+    'list_playbooks':('列出已发布的剧本代号、版本和启用状态',LIMIT,[]),
+    'get_playbook':('查看已发布流程的节点类型和结构摘要',{**PLAY,**LIMIT},['playbook_id']),
+    'validate_playbook':('只读检查已保存剧本，不接受外部流程定义',PLAY,['playbook_id']),
+    'run_playbook':('用授权快照启动令牌签发时已开放的剧本，不调用模型',
+                    {**PLAY,**CASE},['playbook_id','case_id','snapshot_id']),
+    'get_playbook_status':('读取剧本执行状态和进度',RUN,['run_id']),
+    'get_playbook_steps':('读取脱敏的步骤、路径和状态',{**RUN,**LIMIT},['run_id']),
+    'get_playbook_report':('读取剧本结论分类、质量和证据引用代号',{**RUN,**LIMIT},['run_id']),
+    'stop_playbook':('停止本令牌启动的剧本，保留已存证据',RUN,['run_id']),
+}
 EVAL_PERIOD = {'days':{'type':'integer','minimum':1,'maximum':365}}
 EVALUATION_TOOLS={
     'get_investigation_score':('查看已完成协同调查的过程或标注得分及可评权重',RUN,['run_id']),
@@ -128,6 +140,7 @@ TOOLS = {
     **COLLAB_TOOLS,
     **MANAGEMENT_TOOLS,
     **EVALUATION_TOOLS,
+    **PLAYBOOK_TOOLS,
 }
 
 
@@ -523,6 +536,8 @@ class ToolCall:
                 lambda:self.app.mcp.may_continue(self.principal,hours,budget,name),team=args.get('team_id','standard'))
             return {'run_id':r['id'],**pick(r,'status','budget','max_depth','max_reviews')}
         key=args['run_id']
+        if hub.get(source,key).get('playbook'):
+            raise AppError('请使用剧本工具。',403)
         if name=='stop_collaborative_investigation':
             stopped=hub.control(source,key,'stop',self.principal['id'])
             return {'run_id':key,'status':stopped['status']}
@@ -583,13 +598,70 @@ class ToolCall:
                 return {'legacy':data['legacy'],**self.paged([pick(e,'seq','at','phase','used','count','added','removed')
                         for e in data['items'] if e['seq']>args.get('after',0)])}
             view=replay.step(db,scope,run,args['seq'])
+        if run.get('playbook'):
+            for finding in view['findings']:
+                finding['role']=run['tasks'][finding['role']]['type']
         return {**pick(view,'phase','seq','legacy','used','budget','status'),
                 'tasks':[pick(t,'status','attempts','at') for t in list(view['tasks'].values())[:self.limit]],
                 **self.paged([pick(f,'role','code','status','support','against') for f in view['findings']])}
 
+    def _playbook(self,name,args,scope):
+        from .playbooks import validate
+        hub=self.app.workflows
+        library=hub.library
+        if name=='list_playbooks':
+            return self.paged([pick(b,'id','version','enabled','builtin') for b in library.list(scope) if b['version']])
+        if 'playbook_id' in args:
+            key=args['playbook_id']
+            latest=library.read(scope,key)
+            version=args.get('version',latest['version'])
+            if not version:
+                raise AppError('该剧本尚未发布。',403)
+            item=library.read(scope,key,version)
+            book=item['book']
+            if name=='validate_playbook':
+                result=validate(book,self.app.profiles.catalog())
+                try:
+                    library.published(scope,key,version)
+                    runnable=True
+                except AppError:
+                    runnable=False
+                return dict(valid=result['valid'],errors=len(result['errors']),runnable=runnable,version=version)
+            if name=='get_playbook':
+                return {'version':version,'edges':len(book['edges']),'budget':book['budget'],
+                        **self.paged([{'type':n['type'],'inputs':sum(e['target']==n['id'] for e in book['edges'])}
+                                      for n in book['nodes']])}
+            if self.principal['id']!='preview' and self.principal.get('books',{}).get(key)!=version:
+                raise AppError('当前令牌未授权这个发布版本。',403)
+            a=snapshot_for(self.case(args['case_id']),args['snapshot_id'])['analysis']
+            hours=(a['time_to']-a['time_from'])/3600
+            if hours>self.policy['hours'] or any(n['config'].get('refresh') for n in book['nodes']):
+                raise AppError('仅允许预算内的留存快照，不允许 MCP 刷新平台。',403)
+            budget=min(book['budget'],self.policy['budget'])
+            r=hub.start(scope,dict(id=key,version=version,**pick(args,'case_id','snapshot_id')),
+                        owner=self.principal['id'],trigger='mcp',limit=budget,
+                        authorize=lambda:self.app.mcp.may_continue(self.principal,hours,budget,name))
+            return {'run_id':r['id'],'status':r['status'],'version':version}
+        run=hub.get(scope,args['run_id'])
+        if name=='stop_playbook':
+            status=self.app.collab.control(scope,run['id'],'stop',self.principal['id'])
+            return {'run_id':run['id'],'status':status['status']}
+        if run['time_to']-run['time_from']>self.policy['hours']*3600:
+            raise AppError('任务超过授权窗口。',403)
+        common={'run_id':run['id'],**pick(run,'book_id','book_version','status','used','budget','remaining','dry')}
+        if name=='get_playbook_steps':
+            return {**common,**self.paged([dict(pick(t,'type','status','attempts'),
+                     **pick(run['outputs'].get(k,{}),'branch','count')) for k,t in run['tasks'].items()])}
+        if name=='get_playbook_report':
+            return {**common,**pick(run,'counts','verdict'), 'quality':pick(run.get('quality',{}),'score','basis','weight'),
+                    **self.paged([pick(f,'code','status','support','against') for f in run['findings']])}
+        return common
+
     def _invoke(self, name, args):
         start = self.now - args.get('hours', min(self.policy['hours'], 24))*3600
         source = self.principal['source']
+        if name in PLAYBOOK_TOOLS:
+            return self._playbook(name,args,source)
         if name in EVALUATION_TOOLS:
             return self._evaluation(name,args,source)
         if name in MANAGEMENT_TOOLS:

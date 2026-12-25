@@ -316,6 +316,7 @@ class Watch:
             task['last'] = token
             db.execute('UPDATE watch_tasks SET token=NULL,expires=0,due=?,doc=? WHERE id=?',
                        (next_due, dumps(task), task_id))
+            self.app.workflows.enqueue(db,task['source'],run)
             db.execute('INSERT INTO watch_runs VALUES (?,?,?,?,?,?)',
                        (token, task_id, task['source'], day_key(finished), finished, dumps(run)))
             key = (task['source'], day_key(finished), task['target'])
@@ -414,6 +415,7 @@ class Watch:
             while not self.shutdown.is_set():
                 try:
                     self.tick()
+                    self.app.workflows.tick()
                     self.app.exchange.taxii.tick()
                 except Exception:
                     # A temporary storage or configuration error must not kill the scheduler.
