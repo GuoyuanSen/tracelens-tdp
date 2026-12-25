@@ -14,7 +14,7 @@
 .gr-toolbar select,.gr-top select {width:auto;max-width:100%;min-height:32px;padding:5px 9px;font-size:12px}
 .gr-toolbar h2 {margin-right:auto}
 .gr-toolbar h2 .icon {color:var(--accent)}
-.gr-field {background-color:#091627;background-image:radial-gradient(#284057 1px,transparent 1px);background-size:19px 19px;position:relative;border-block:1px solid var(--edge)}
+.gr-field {background-color:var(--inset);background-image:radial-gradient(var(--edge) 1px,transparent 1px);background-size:19px 19px;position:relative;border-block:1px solid var(--edge)}
 #gr-plane {height:clamp(490px,56vh,680px);width:100%;position:relative;overflow:hidden}
 .gr-zoom {position:absolute;right:13px;bottom:12px;gap:5px}
 .gr-legend {color:var(--muted);font-size:12px;gap:18px}

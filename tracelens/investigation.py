@@ -110,7 +110,7 @@ def markdown_text(value):
 def markdown_report(case):
     snap = case['snapshots'][-1]
     data = snap['analysis']
-    lines = ['# TraceLens for TDP 调查报告', '',
+    lines = ['# TraceLens · 威胁透镜 | 调查报告', '',
              ('【合成数据演练】此报告不反映任何真实环境安全状态。' if case['source'].startswith('demo:') else '数据来源：用户配置的 TDP。'), '', '目标：%s' % case['ip'], '状态：%s' % case['status'], '来源平台：%s' % case['source'], '快照 ID：%s' % snap['id'],
              '采集时间：%s' % data.get('collected_at', snap['created_at']),
              '覆盖信息：%s' % json.dumps(data['coverage'], ensure_ascii=False),

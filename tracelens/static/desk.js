@@ -265,11 +265,15 @@ export function createDesk({state,api,modal,closeModal,toast,route}){
       else await send('act',{...operation,note:v.note,refs:values('refs'),reviewers:values('reviewers'),member:v.member});
       if(version!==state.routeVersion)return;
       closeModal();
-      if(form.id==='dk-act'&&['submit','revise','return','approve'].includes(operation.action)){
+      if(form.id==='dk-act'&&['','#home'].includes(location.hash.split('/')[0])){
+        await route();
+      }else if(form.id==='dk-act'&&['submit','revise','return','approve'].includes(operation.action)){
         await href('mine');
       }else await route();
       toast('已保存，任务进度可在协作中心查看。');
     }catch(err){form.querySelector('.inline-error').textContent=err.message}
   }
-  return {show,destroy,click,submit};
+  function attach(d){data=d}
+  return {show,destroy,click,submit,attach};
 }
+export {mine,pending,buttons,status,whom};

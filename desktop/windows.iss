@@ -1,6 +1,8 @@
-[Setup]
+﻿[Setup]
 AppId=GuoyuanSen.TraceLens
 AppName=TraceLens
+AppVerName=TraceLens · 威胁透镜 {#ReleaseVersion}
+SetupIconFile=..\build\TraceLens.ico
 AppVersion={#ReleaseVersion}
 AppPublisher=GuoyuanSen
 AppPublisherURL=https://github.com/GuoyuanSen/tracelens-tdp

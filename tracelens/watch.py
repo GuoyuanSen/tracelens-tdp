@@ -95,7 +95,7 @@ def daily(rows, day):
 
 
 def brief_text(brief, source):
-    lines = ['# TraceLens 每日安全简报 · ' + brief['day'], '',
+    lines = ['# TraceLens · 威胁透镜 | 每日安全简报 · ' + brief['day'], '',
              '合成演练数据' if source.startswith('demo:') else '平台 ' + markdown_text(source),
              '按复查完成日统计（UTC+8），同一事件可能出现在不同监控对象中。', '',
              '复查 %d 次，待跟进 %d 次，失败 %d 次，有覆盖缺口 %d 次。' %

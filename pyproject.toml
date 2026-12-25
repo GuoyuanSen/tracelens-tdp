@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tracelens-tdp"
-version = "0.9.2"
-description = "Evidence-led local investigation workbench for ThreatBook TDP"
+version = "1.0.0"
+description = "TraceLens | Multi-agent security investigations and operations"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = []

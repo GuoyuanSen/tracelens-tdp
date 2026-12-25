@@ -64,11 +64,14 @@ function palette(meta){
 }
 
 export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
-  let meta,doc,book,canvas,run,selected,dirty,timer,previous,prompt,validation,caseArg;
+  let meta,doc,book,canvas,run,selected,dirty,timer,previous,prompt,validation,caseArg,editingKey;
+  const unsaved=new Map();
   const send=(name,fields={})=>api('/api/playbooks/'+name,{scope:meta.scope,...fields});
   const read=(id,version)=>send('read',{id,version});
   const go=hash=>{if(location.hash==='#'+hash)return route();location.hash=hash};
   function destroy(){
+    if(dirty&&book&&doc&&editingKey)unsaved.set(editingKey,{...doc,book:clone(book),installed:false});
+    editingKey=null;
     clearTimeout(timer);canvas?.destroy();canvas=null;run=null;book=null;doc=null;dirty=false;validation=null;
     previous=null;prompt=null;caseArg=null;selected=null;
   }
@@ -223,6 +226,14 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
     const data=await api('/api/playbooks');
     if(version!==state.routeVersion)return;
     meta=data;
+    const prefix=meta.scope+'|';
+    if(['new','review','edit','copy'].includes(page)){
+      editingKey=prefix+page+'/'+(id||'');
+      if(unsaved.has(editingKey)){
+        const restore=unsaved.get(editingKey);
+        unsaved.delete(editingKey);edit(restore);changed();toast('已恢复当前窗口中未保存的改动。');return;
+      }
+    }
     if(page==='run')return refresh(id,version);
     if(page==='edit'||page==='copy'){
       const item=await read(id);
@@ -245,6 +256,8 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
       <p class="subtitle">${esc(meta.scope.startsWith('demo:')?'合成演练':meta.scope.startsWith('local:')?'本机离线库':meta.scope)} · 以证据条件驱动调查，按版本留存结果</p></div>
       <div class="actions"><a href="#market" class="button primary">模板市场 ↗</a><a href="#playbooks/review" class="button">人工复核模板</a>${btn('import','导入 JSON','','')}<a href="#playbooks/new" class="button primary">＋ 新建剧本</a></div></div>
       <div class="tabs mg-tabs">${Object.entries(tabs).map(([k,label])=>`<a class="tab ${tab===k?'active':''}" href="#playbooks/${k}">${label}</a>`).join('')}</div>
+      ${[...unsaved.entries()].filter(([k])=>k.startsWith(prefix)).map(([k,d])=>`<div class="callout actions">
+        未保存 · ${esc(d.book.name)}<a href="#playbooks/${esc(k.slice(prefix.length))}">继续编辑 ↗</a>${btn('discard','放弃改动',k)}</div>`).join('')}
       ${caseArg?`<div class="callout actions">已选择调查快照，选择一个已发布剧本。${btn('case-start','选择剧本','','primary')}</div>`:''}
       ${tab==='runs'?historyRows(data.runs):tab==='triggers'?triggers(data):cards(data,tab==='templates')}`;
   }
@@ -331,8 +344,16 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
       $('pb-title').value=book.name;$('pb-sample').value=book.sample;return;
     }
     if(action==='wire')return canvas.connect(selected,id);
+    if(action==='discard'){
+      if(confirm('放弃此窗口中的未保存改动？已保存的草稿和发布版本不受影响。')){unsaved.delete(id);return route()}
+      return;
+    }
     if(action==='copy')return go('playbooks/copy/'+id);
-    if(action==='back'){const item={book:run.book};destroy();history.replaceState(null,'','#playbooks/new');return edit(item,true)}
+    if(action==='back'){
+      const item={book:run.book},key=meta.scope+'|new/';
+      if(unsaved.has(key))throw new Error('有未保存的新剧本，请先在剧本中心恢复或放弃改动。');
+      destroy();editingKey=key;history.replaceState(null,'','#playbooks/new');edit(item,true);changed();return;
+    }
     if(action==='settings'){
       return modal('剧本设置',`<form id="pb-settings" class="pb-form">${textField('description','说明',book.description,'maxlength="220"')}
         ${textField('budget','TDP 刷新预算',book.budget,'type="number" min="0" max="8" required')}
@@ -363,6 +384,7 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
         toast('已保存前一版，请保存最新改动。');return;
       }
       dirty=false;
+      unsaved.delete(editingKey);editingKey=meta.scope+'|edit/'+result.id;
       if(action==='publish'){go('playbooks/library');return}
       doc={...doc,...result};history.replaceState(null,'','#playbooks/edit/'+result.id);
       $('pb-dirty').textContent='已保存 r'+result.revision;toast('已保存草稿');return;
@@ -479,6 +501,6 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
       }
     }catch(e){if(err)err.textContent=e instanceof SyntaxError?'JSON 格式错误。':e.message;else throw e}
   }
-  window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
+  window.addEventListener('beforeunload',e=>{if(dirty||unsaved.size){e.preventDefault();e.returnValue=''}});
   return {show,destroy,click,submit};
 }

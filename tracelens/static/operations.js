@@ -97,7 +97,7 @@ function exportReport(d,csv){
     ...d.trends.map(r=>[r.period,r.total,r.ended,r.finished,ratio(r.success),r.failed,r.pending,r.retries,r.mean,r.p50,r.p95,r.score])];
   const name='TraceLens-'+(d.trial?'trial':'live')+'-'+d.grain+'-'+d.start+'-'+d.end;
   if(csv)return saveFile(name+'.csv','\uFEFF'+rows.map(row=>row.map(v=>v??'').join(',')).join('\r\n'),'text/csv;charset=utf-8');
-  const lines=['# TraceLens · 运营'+grains[d.grain]+'报','',d.start+' 至 '+d.end+' · UTC+8 · '+(d.trial?'演练与试跑':'真实调查'),
+  const lines=['# TraceLens · 威胁透镜 | 运营'+grains[d.grain]+'报','',d.start+' 至 '+d.end+' · UTC+8 · '+(d.trial?'演练与试跑':'真实调查'),
     '','共 '+s.total+' 次执行，已结束 '+s.ended+' 次，完成率 '+ratio(s.success)+'，积压 '+s.pending+' 次。',
     '平均耗时 '+duration(s.mean)+'，P50 '+duration(s.p50)+'，P95 '+duration(s.p95)+'。','',
     '## 耗时构成（完整计时 '+s.measured+' 次）','',...Object.entries(parts).map(([k,v])=>'- '+v+' · '+duration(s.parts[k])),

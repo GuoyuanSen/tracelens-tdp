@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 550 340" width="550" height="340">
+ <defs>
+  <radialGradient id="halo"><stop stop-color="#19e6c0" stop-opacity=".5"/><stop offset="1" stop-color="#2175ce" stop-opacity="0"/></radialGradient>
+  <linearGradient id="rim" x1="0" y1=".1" x2=".83" y2="1"><stop stop-color="#a7ffe9"/><stop offset=".5" stop-color="#2de4c4"/><stop offset="1" stop-color="#40a7ff"/></linearGradient>
+  <linearGradient id="glass" x2=".7" y2="1"><stop stop-color="#57dfdb" stop-opacity=".52"/><stop offset=".5" stop-color="#225b91" stop-opacity=".08"/><stop offset="1" stop-color="#52bffd" stop-opacity=".45"/></linearGradient>
+  <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#88c9d9" opacity=".21"/></pattern>
+ </defs>
+ <path fill="url(#dots)" d="M0 0h550v340H0z"/>
+ <g transform="translate(286 166)" fill="none">
+  <circle r="212" fill="url(#halo)"/>
+  <g stroke="#80ccfb" stroke-opacity=".45">
+   <ellipse rx="233" ry="71" transform="rotate(-29)"/><ellipse rx="196" ry="47" transform="rotate(28)" stroke-dasharray="4 5"/>
+   <circle r="152" stroke-dasharray="2 9"/><circle r="131" stroke-opacity=".2"/>
+   <circle r="108" stroke-width="2" stroke-dasharray="1 5"/>
+   <path d="M-242 0H226M0-168V174" stroke-dasharray="3 6"/>
+  </g>
+  <path d="M-90 -48A101 101 0 0 1 71-71M90 47A101 101 0 0 1-72 71" stroke="url(#rim)" stroke-width="2"/>
+  <circle r="82" fill="url(#glass)" stroke="url(#rim)" stroke-width="1.4"/>
+  <circle r="67" fill="#092238" stroke="#53acbd"/><circle r="59" stroke="#6be0e3" stroke-dasharray="1 4"/>
+  <path d="M29-4A33 33 0 1 1-4-37M20 20L42 42" stroke="url(#rim)" stroke-width="8" stroke-linecap="round"/>
+  <path d="M-34-4H-4L22-30H37" stroke="#67f3d6" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="-4" cy="-4" r="8" fill="#c0fff0"/><circle cx="37" cy="-30" r="5" fill="#fff"/>
+ </g>
+ <g fill="none" stroke="#68d9cf" stroke-width="1.3"><path d="M78 93H166L214 126M473 69H429L360 126M430 272H380L332 235"/></g>
+ <circle cx="214" cy="126" r="10" fill="#60eccc" opacity=".15"/><circle cx="214" cy="126" r="3.5" fill="#abffee"/>
+ <circle cx="360" cy="126" r="10" fill="#60eccc" opacity=".15"/><circle cx="360" cy="126" r="3.5" fill="#abffee"/>
+ <circle cx="332" cy="235" r="10" fill="#60eccc" opacity=".15"/><circle cx="332" cy="235" r="3.5" fill="#abffee"/>
+ <circle cx="123" cy="248" r="10" fill="#60eccc" opacity=".15"/><circle cx="123" cy="248" r="3.5" fill="#abffee"/>
+ <circle cx="376" cy="44" r="10" fill="#60eccc" opacity=".15"/><circle cx="376" cy="44" r="3.5" fill="#abffee"/>
+ <circle cx="140" cy="112" r="10" fill="#60eccc" opacity=".15"/><circle cx="140" cy="112" r="3.5" fill="#abffee"/>
+ <g transform="translate(26 76)"><rect width="138" height="36" rx="8" fill="#0d293e" stroke="#35617b"/><text x="14" y="22" fill="#77ebd7" font-size="13" font-family="Menlo,monospace">D001</text><text x="57" y="22" fill="#ebf6ff" font-size="13" font-family="PingFang SC, sans-serif">DNS 解析</text></g>
+ <g transform="translate(397 37)"><rect width="138" height="36" rx="8" fill="#0d293e" stroke="#35617b"/><text x="14" y="22" fill="#77ebd7" font-size="13" font-family="Menlo,monospace">H001</text><text x="57" y="22" fill="#ebf6ff" font-size="13" font-family="PingFang SC, sans-serif">进程外连</text></g>
+ <g transform="translate(396 255)"><rect width="138" height="36" rx="8" fill="#0d293e" stroke="#35617b"/><text x="14" y="22" fill="#77ebd7" font-size="13" font-family="Menlo,monospace">D002</text><text x="57" y="22" fill="#ebf6ff" font-size="13" font-family="PingFang SC, sans-serif">DNS 拦截</text></g>
+</svg>

@@ -5,6 +5,18 @@ export function badge(text,tone='') {return `<span class="badge ${tone}">${esc(t
 export function inputField(label,name,value='',type='text',hint='',extra='') {return `<div class="field"><label for="${name}">${label}</label><input id="${name}" name="${name}" type="${type}" value="${esc(value)}" ${extra}>${hint?`<small>${hint}</small>`:''}</div>`;}
 
 const shapes = {
+  home:'M3 11 12 3l9 8v10h-6v-7H9v7H3z',
+  sun:'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+  moon:'M21 14a9 9 0 0 1-11-11A9.4 9.4 0 1 0 21 14Z',
+  plus:'M12 5v14M5 12h14',
+  activity:'M2 12h5l3-8 4 16 3-8h5',
+  archive:'M3 4h18v5H3z M5 9v11h14V9 M9 13h6',
+  check:'m4 12 5 5L20 6',
+  alert:'M12 3 2 20h20L12 3Zm0 6v4m0 3v.2',
+  columns:'M3 4h18v16H3z M9 4v16M15 4v16',
+  help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 11v5m0-9v.3',
+  tag:'M3 4h9l9 9-8 8L3 11z M7 8h.1',
+  box:'M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5m-9 5v10',
   ops:'M3 3v18h18 M6 15l5-5 4 3 6-8 M16 5h5v5',
   desk:'M9 5H5a2 2 0 0 0-2 2v13h16v-5 M9 3h6v4H9z M7 13l3 3L21 5',
   playbooks:'M4 2h7v6H4z M14 16h7v6h-7z M7 8v10h4 M11 5h6v8 M14 10l3 3 3-3',
@@ -41,34 +53,3 @@ export const examples = [
   ['192.0.2.30','运维终端','授权运维','对照变更记录与扫描范围'],
   ['192.0.2.40','待核主机','证据不足','识别日志缺失和采集盲区'],
 ];
-
-export function welcome() {
-  return `<section class="welcome panel">
-    <div class="welcome-copy">
-      <div class="section-label">${icon('agent')} 自主调查 Agent</div>
-      <h1>从一个 IP 或域名开始调查</h1>
-      <p>查看关联主机、还原通信时间线，沿着每一步的证据核查风险。可以先用合成日志走完一次调查。</p>
-      <div class="actions">
-        <button class="button primary" data-action="co-demo">协同演练 ${icon('arrow')}</button>
-        <button class="button" data-action="agent-demo">单 Agent 演练 ${icon('arrow')}</button>
-        <a class="button" href="#settings">${icon('settings')} 连接 TDP</a>
-      </div>
-      <small>演练无需密钥，不会向 TDP 或模型发送请求。</small>
-    </div>
-    <div class="map-preview">
-      <span class="map-title">演练示例 · 通信关联</span>
-      <svg viewBox="0 0 440 280" preserveAspectRatio="none" role="img" aria-label="财务终端和文件服务器关联到同一远控域名">
-        <path d="M95 77H188Q215 77 215 104V176Q215 203 188 203H95M215 140H331" fill="none" stroke="#54cdb5" stroke-width="1.6"/>
-        <circle cx="215" cy="140" r="23" fill="#53d6bd" opacity=".12"/>
-        <circle cx="215" cy="140" r="12" fill="#53d6bd" opacity=".24"/>
-        <circle cx="215" cy="140" r="5" fill="#7af4d9"/>
-      </svg>
-      ${[['monitor','财务终端','192.0.2.10'],['monitor','文件服务器','192.0.2.20'],['globe','远控域名','c2-demo.example.com']].map(([glyph,title,value])=>
-        `<div class="map-node">${icon(glyph)}<div>${title}<small>${value}</small></div></div>`).join('')}
-    </div>
-  </section>
-  <div class="section-heading"><h2>选择演练场景</h2><a href="#cases">查看历史档案 →</a></div>
-  <div class="scenarios">${examples.map(([ip,host,title,note],i)=>`<button class="panel scenario" data-action="agent-demo" data-ip="${ip}">
-    <span class="scenario-icon">${icon(['agent','shield','search'][i])}</span>
-    <span><strong>${title}</strong><small>${note}</small></span>${icon('arrow')}</button>`).join('')}</div>`;
-}

@@ -27,7 +27,7 @@ FINAL=('finished','stopped','failed','interrupted','partial')
 
 
 def brief(r):
-    return replay.select(r,'id','book_id','book_version','book_name','started_at','ended_at','status','reason',
+    return replay.select(r,'id','case_id','snapshot_id','book_id','book_version','book_name','started_at','ended_at','status','reason',
                          'target','trigger','used','budget','dry','remaining','quality','partial_to','failed_node')
 
 
@@ -73,7 +73,7 @@ def make_run(item,body,target,start,end,context,limit):
 
 
 def markdown(run):
-    lines=['# TraceLens · 剧本执行记录','',markdown_text(run['book_name'])+' · v'+str(run['book_version']),
+    lines=['# TraceLens · 威胁透镜 | 剧本执行记录','',markdown_text(run['book_name'])+' · v'+str(run['book_version']),
            '对象 '+markdown_text(run['target'])+' · '+run['trigger']+' · '+run['status'],run['reason'],'','## 执行路径','']
     for k,t in run['tasks'].items():
         lines.append('- %s · %s · %s · %s'%(k,markdown_text(t['name']),t['status'],markdown_text(t['summary'])))

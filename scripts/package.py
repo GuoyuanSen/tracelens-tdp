@@ -6,6 +6,10 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.search(r"__version__ = '([^']+)'", (ROOT / 'tracelens/__init__.py').read_text()).group(1)
 COMMON = [
+    'tracelens/workspace.py','tracelens/static/shell.js','tracelens/static/workspace.js',
+    'tracelens/static/library.js','tracelens/static/product.css',
+    'CHANGELOG.md','docs/README.md','docs/product.md','docs/backup.md','docs/local.md','docs/development.md','scripts/workspace_backup.py',
+    'docs/brand/banner.png','docs/brand/social-preview.png','docs/welcome-v1.png','tracelens/static/mark.png','docs/workbench-v1.png','docs/investigation-v1.png',
     'tracelens/market.py','tracelens/operations.py','tracelens/opsclock.py',
     'tracelens/static/market.js','tracelens/static/operations.js','tracelens/static/operations.css',
     'docs/operations.md','docs/market-v0.9.2.png','docs/operations-v0.9.2.png',
@@ -35,7 +39,7 @@ COMMON = [
     'tracelens/evidence.py', 'tracelens/investigation.py', 'tracelens/server.py',
     'tracelens/storage.py', 'tracelens/tdp.py', 'tracelens/static/agent.js',
     'tracelens/static/app.js', 'tracelens/static/ui.js', 'tracelens/static/index.html',
-    'tracelens/static/favicon.svg', 'tracelens/static/style.css',
+    'tracelens/static/scene.svg','tracelens/static/favicon.svg', 'tracelens/static/style.css',
 ]
 EDITIONS = {
     'Local': ['run.py', 'start.command', 'start.bat', '.env.example', 'pyproject.toml'],

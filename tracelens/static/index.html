@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>TraceLens for TDP · 威胁透镜</title>
+  <meta name="color-scheme" content="dark light">
+  <title>TraceLens · 威胁透镜</title>
   <link rel="icon" href="/favicon.svg">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/watch.css">
@@ -19,40 +19,29 @@
   <link rel="stylesheet" href="/playbooks.css">
   <link rel="stylesheet" href="/desk.css">
   <link rel="stylesheet" href="/operations.css">
+  <link rel="stylesheet" href="/product.css">
   <script src="/cytoscape.min.js" defer></script>
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="bar-inner">
-      <a class="brand" href="#overview"><img src="/favicon.svg" width="38" height="38" alt="">TraceLens<small>TDP</small></a>
-      <nav aria-label="主导航">
-        <a href="#overview" data-nav="overview">调查总览</a>
-        <a href="#collab" data-nav="collab">协同调查</a>
-        <a href="#playbooks" data-nav="playbooks">剧本中心</a>
-        <a href="#desk" data-nav="desk">协作中心</a>
-        <a href="#ops" data-nav="ops">运营分析</a>
-        <a href="#watch" data-nav="watch">值守中心</a>
-        <a href="#fusion" data-nav="fusion">证据关联</a>
-        <a href="#intel" data-nav="intel">情报中心</a>
-        <a href="#exchange" data-nav="exchange">情报交换</a>
-        <a href="#memory" data-nav="memory">知识库</a>
-        <a href="#cases" data-nav="cases">调查档案</a>
-        <a href="#evaluation" data-nav="evaluation">评估中心</a>
-        <a href="#management" data-nav="management">Agent 管理</a>
-        <a href="#mcp" data-nav="mcp">MCP 管理</a>
-        <a href="#sources" data-nav="sources">数据源</a>
-        <a href="#settings" data-nav="settings">连接设置</a>
-      </nav>
-      <div class="bar-end">
+  <a class="tl-skip" href="#main">跳到工作区</a>
+  <header class="tl-header">
+    <div class="tl-top">
+      <a class="tl-brand" href="#home" aria-label="TraceLens 威胁透镜工作台"><img src="/favicon.svg" width="39" height="39" alt=""><span>TraceLens</span></a>
+      <nav id="primary" aria-label="主导航"></nav>
+      <div class="tl-right">
+        <button id="quick-find" data-action="tl-find" aria-label="全局搜索"></button>
         <a id="connection-badge" href="#sources">未配置连接</a>
         <button class="exit-demo" data-action="live-mode" hidden>退出演练</button>
-        <span class="avatar" title="本地工作台">TL</span>
+        <button class="tl-icon" data-action="tl-theme" id="tl-theme" aria-label="切换主题"></button>
+        <a class="tl-icon" href="#system" id="system-link" aria-label="设置与接入" title="设置与接入"></a>
+        <a class="avatar" href="#about" title="关于 TraceLens">TL</a>
       </div>
     </div>
+    <div id="secondary" hidden></div>
   </header>
   <main id="main" tabindex="-1"><div class="loading"><span class="spinner"></span>正在打开工作台…</div></main>
-  <footer><span>TraceLens for TDP · <span id="app-version"></span> · 非官方项目</span><span class="local-mark">本地版 · 只读查询</span></footer>
+  <footer><span><a href="#about">TraceLens · 威胁透镜</a>　<span id="app-version"></span></span><span class="local-mark">Local · 本地工作区</span></footer>
   <div id="toast" role="status" class="toast" hidden></div>
   <dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-content"></div></dialog>
 </body>

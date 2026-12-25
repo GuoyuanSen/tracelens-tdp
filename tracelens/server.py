@@ -17,6 +17,7 @@ from .models import Models
 from .evaluation import Evaluation
 from .desk import Desk
 from .workflow import Workflows
+from .workspace import Workspace
 from .market import Market
 from .operations import Operations
 from .exchange import Exchange
@@ -58,6 +59,11 @@ FILES = {'/': ('index.html', 'text/html; charset=utf-8'),
          '/market.js': ('market.js','text/javascript; charset=utf-8'),
          '/operations.js': ('operations.js','text/javascript; charset=utf-8'),
          '/operations.css': ('operations.css','text/css; charset=utf-8'),
+         '/shell.js': ('shell.js','text/javascript; charset=utf-8'),
+         '/workspace.js': ('workspace.js','text/javascript; charset=utf-8'),
+         '/library.js': ('library.js','text/javascript; charset=utf-8'),
+         '/product.css': ('product.css','text/css; charset=utf-8'),
+         '/scene.svg': ('scene.svg','image/svg+xml'),
          '/desk.js': ('desk.js','text/javascript; charset=utf-8'),
          '/desk.css': ('desk.css','text/css; charset=utf-8'),
          '/playbooks.js': ('playbooks.js', 'text/javascript; charset=utf-8'),
@@ -104,6 +110,7 @@ class Application:
         self.evaluation = Evaluation(self)
         self.market = Market(self)
         self.ops = Operations(self)
+        self.workspace = Workspace(self)
 
     def client(self):
         config = self.storage.config()
@@ -142,6 +149,12 @@ class Application:
                                           refs if refs is not None else relation['evidence'])
 
     def get(self, path):
+        if path=='/api/workspace':
+            return self.workspace.home()
+        if path=='/api/workspace/library':
+            return self.workspace.library()
+        if path=='/api/workspace/health':
+            return self.workspace.health()
         if path=='/api/market':
             return self.market.list(self.intel.scope())
         if path=='/api/ops':
@@ -172,7 +185,7 @@ class Application:
         if path == '/api/mcp':
             return self.mcp.status()
         if path == '/api/bootstrap':
-            return {'token': self.token, 'version': __version__, 'config': self.storage.public_config()}
+            return {'token': self.token, 'version': __version__, 'config': self.storage.public_config(), 'identity': self.workspace.identity()}
         if path == '/api/watch':
             return self.watch.dashboard()
         if path.startswith('/api/watch/history/'):
@@ -199,9 +212,12 @@ class Application:
                 return {'runs': snap.get('agent_runs', [])}
             if len(bits) == 3:
                 case['playbook_runs']=self.workflows.recent(case['source'],case['id'])
+                case['collab_runs']=self.collab.recent(case['source'],case['id'])
                 return case
-            if len(bits) == 4 and bits[3] == 'export':
-                snap = case['snapshots'][-1]
+            if len(bits) in (4,5) and bits[3] == 'export':
+                snap = snapshot_for(case,bits[4]) if len(bits)==5 else case['snapshots'][-1]
+                if len(bits)==5:
+                    case=dict(case,snapshots=[snap])
                 context = self.memory.recall(case['source'],snap['analysis'],snap['id'])
                 intel = self.intel.context(case['source'],snap['analysis'])
                 rounds = self.collab.recent(case['source'],case['id'],snap['id'])
@@ -220,6 +236,8 @@ class Application:
         raise AppError('资源不存在。', 404)
 
     def post(self, path, body):
+        if path.startswith('/api/workspace/'):
+            return self.workspace.change(path.split('/')[-1],body)
         if path.startswith('/api/market/'):
             return self.market.dispatch(path.split('/')[-1],body)
         if path=='/api/ops/query':
@@ -358,6 +376,8 @@ class Application:
             return self.storage.mutate(case_id, lambda item: item['notes'].append(
                 {'created_at': int(time.time()), 'text': text.strip()}))
         if action == 'status':
+            if 'auditor' in self.desk.info()['roles']:
+                raise AppError('当前账号无权修改档案状态。',403)
             status = body.get('status')
             if status not in ('investigating', 'monitoring', 'closed'):
                 raise AppError('调查状态不合法。')
@@ -504,7 +524,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='TraceLens for TDP — local investigation workbench')
+    parser = argparse.ArgumentParser(description='TraceLens · 威胁透镜 | Security investigation workspace')
     parser.add_argument('--mcp', action='store_true', help='Run only the stdio MCP endpoint')
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--data-dir', default=os.environ.get('TRACELENS_DATA_DIR', str(Path.home() / '.local/share/tracelens-tdp')))
@@ -516,7 +536,7 @@ def main():
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     server.app = Application(Storage(args.data_dir))
     server.app.watch.start()
-    print('TraceLens for TDP: http://127.0.0.1:%s' % server.server_port, flush=True)
+    print('TraceLens http://127.0.0.1:%s' % server.server_port, flush=True)
     print('Local-only service. Press Ctrl+C to stop.', flush=True)
     try:
         server.serve_forever()

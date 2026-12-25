@@ -12,7 +12,7 @@ from urllib.request import build_opener, ProxyHandler, Request
 import webbrowser
 
 from tracelens import __version__
-from tracelens.server import Application, FILES, Handler, ThreadingHTTPServer
+from tracelens.server import Application, FILES, Handler, STATIC, ThreadingHTTPServer
 from tracelens.storage import Storage
 
 
@@ -134,6 +134,13 @@ def check_package(server, url):
                 ops=request('/api/ops/query',dict(scope=scope,trial=True))
                 if draft['enabled'] or not ops['nodes'] or ops['summary']['finished']<2:
                     raise RuntimeError('Packaged templates or operational metrics failed')
+                work=request('/api/workspace')
+                health=request('/api/workspace/health')
+                library=request('/api/workspace/library')
+                saved=request(base+'/export/'+snap)['markdown']
+                if (work['active'] or not library['cases'] or health['stats']['waiting'] or
+                        '威胁透镜' not in saved or snap not in saved or len(work['desk']['jobs'])<2):
+                    raise RuntimeError('Packaged 1.0 workspace check failed')
                 if request('/api/memory/overview', {})['cases'] < 2:
                     raise RuntimeError('Packaged memory index failed')
                 if not history or not history[0]['after_action']:
@@ -144,13 +151,18 @@ def check_package(server, url):
 
 
 def controller(root, server, url):
-    root.title('TraceLens for TDP')
+    root.title('TraceLens · 威胁透镜')
     root.resizable(False, False)
     root.configure(bg='#0c1727')
     frame = tk.Frame(root, bg='#0c1727', padx=28, pady=24)
     frame.pack(fill='both', expand=True)
-    tk.Label(frame, text='TraceLens    /    v' + __version__, fg='#54ead4', bg='#0c1727',
-             font=('TkDefaultFont', 17, 'bold')).pack(anchor='w')
+    brand = tk.Frame(frame, bg='#0c1727')
+    brand.pack(anchor='w')
+    brand.logo = tk.PhotoImage(file=str(STATIC/'mark.png'))
+    tk.Label(brand, image=brand.logo, bg='#0c1727').pack(side='left')
+    tk.Label(brand, text='TraceLens  威胁透镜', fg='#eaf3fc', bg='#0c1727',
+             font=('TkDefaultFont', 17, 'bold')).pack(side='left', padx=10)
+    tk.Label(brand, text='v'+__version__, fg='#54ead4', bg='#0c1727').pack(side='left')
     tk.Label(frame, text='本地工作台正在运行', fg='#eaf3fc', bg='#0c1727').pack(anchor='w', pady=(15, 5))
     address = tk.Entry(frame, justify='center', width=35, readonlybackground='#14263a', fg='#adf6e7',
                        relief='flat', font=('TkFixedFont', 13))
@@ -161,8 +173,10 @@ def controller(root, server, url):
              bg='#0c1727').pack(anchor='w', pady=(9, 19))
 
     def close():
-        if server.app.agent.active_id and not messagebox.askyesno(
-                '结束调查？', '当前自主调查尚未结束。退出会中断后续查询，确定退出吗？', parent=root):
+        with server.app.storage.connect() as db:
+            running=db.execute('SELECT 1 FROM investigation_lease WHERE expires>?',(int(time.time()),)).fetchone()
+        if running and not messagebox.askyesno(
+                '结束调查？', '工作区有正在执行的调查。退出会中断后续步骤，确定退出吗？', parent=root):
             return
         root.quit()
 

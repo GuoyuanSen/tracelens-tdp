@@ -1,3 +1,6 @@
+import {createShell} from './shell.js';
+import {createWorkspace,welcome} from './workspace.js';
+import {createLibrary} from './library.js';
 import {createMarket} from './market.js';
 import {createOperations} from './operations.js';
 import {createDesk} from './desk.js';
@@ -12,19 +15,23 @@ import {createIntelUI} from './intel.js';
 import {createMemoryUI,entityLink} from './memory.js';
 import {createMcpUI} from './mcp.js';
 import {createWatchUI, watchEvidence} from './watch.js';
-import {esc, stamp, localInput, inputField, badge, icon, welcome} from './ui.js';
+import {esc, stamp, localInput, inputField, badge, icon} from './ui.js';
 import {agentPage, agentPanel, isActive} from './agent.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const state = {token:'', config:{}, page:1, keyword:'', severity:'', hours:24, case:null, tab:'overview', snapshot:0, routeVersion:0};
-const caseTabs=Object.fromEntries([['overview','调查判断'],['memory','历史与研判'],['agent','自主调查'],['groups','归并事件'],['timeline','证据时间线'],['network','通信关系'],['related','关联调查'],['notes','人工记录'],['remediation','处置与复查'],['ai','AI 辅助分析']]);
+const caseTabs=Object.fromEntries([['overview','调查判断'],['work','执行与复核'],['memory','历史与研判'],['agent','自主调查'],['groups','归并事件'],['timeline','证据时间线'],['network','通信关系'],['related','关联调查'],['notes','人工记录'],['remediation','处置与复查'],['ai','AI 辅助分析']]);
 const statuses = {investigating:'调查中', monitoring:'持续观察', closed:'已归档'};
 const directions = {in:'外部攻击', out:'失陷破坏', lateral:'内网渗透'};
 const severities = ['信息','低危','中危','高危','严重'];
 let toastTimer,agentTimer;
+const noteDrafts=new Map(),timelineFilters=new Map();
 const market=createMarket({state,api,modal,closeModal,toast,route});
 const ops=createOperations({state,api,modal,toast,route});
 const desk=createDesk({state,api,modal,closeModal,toast,route});
+const shell=createShell({state,api,modal,closeModal,toast,route});
+const workspace=createWorkspace({state,api,desk,modal,closeModal,toast,setConfig,route});
+const library=createLibrary({state,api,modal,closeModal,toast,route});
 const playbooks=createPlaybookUI({state,api,modal,closeModal,toast,route});
 const evaluation=createEvaluationUI({api,state,modal,closeModal,toast,route});
 const management=createManagementUI({api,state,modal,closeModal,toast,route});
@@ -44,10 +51,23 @@ function statusBadge(value) {return badge(statuses[value]||value,value==='closed
 function busy(message='正在查询…') {return `<div class="loading"><span class="spinner"></span>${esc(message)}</div>`;}
 function empty(title,text,action='') {return `<div class="empty"><div class="empty-symbol">◎</div><h3>${esc(title)}</h3><p>${esc(text)}</p>${action}</div>`;}
 async function api(path, body) {
-  const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-TraceLens-Token':state.token},body:body===undefined?undefined:JSON.stringify(body)});
-  const data=await response.json();
-  if(!response.ok) throw new Error(data.error||'请求失败，请重试。');
-  return data;
+  const read=body===undefined,controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),read?30000:240000);
+  try{
+    const response=await fetch(path,{method:read?'GET':'POST',headers:{'Content-Type':'application/json','X-TraceLens-Token':state.token},
+      body:JSON.stringify(body),signal:controller.signal});
+    if(response.status===401)throw new Error('登录状态失效，请重新登录。');
+    if(!response.headers.get('content-type')?.includes('application/json'))throw new Error('服务未返回有效数据，请检查代理或工作台服务。');
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||'本次操作未完成，请检查连接和权限。');
+    return data;
+  }catch(e){
+    if(e.name==='AbortError'||e instanceof TypeError){
+      const reason=e.name==='AbortError'?'请求超时':'工作台连接中断';
+      throw new Error(reason+(read?'，请检查服务后重新加载。':'，操作结果待核实。请先刷新记录，避免重复提交。'));
+    }
+    throw e;
+  }finally{clearTimeout(timer)}
 }
 async function action(button, fn) {
   if(button?.disabled) return;
@@ -55,11 +75,10 @@ async function action(button, fn) {
   if(button){button.disabled=true;button.textContent='处理中…';}
   try {await fn();} catch(error){toast(error.message,true);} finally {if(button?.isConnected){button.disabled=false;if(button.textContent==='处理中…')button.replaceChildren(...original);}}
 }
-for(const link of document.querySelectorAll('[data-nav]')) {
-  link.insertAdjacentHTML('afterbegin',icon(link.dataset.nav));
-}
-
 function setConfig(config) {
+  if(state.config.mode!==config.mode||state.config.tdp_url!==config.tdp_url){
+    shell.reset();Object.assign(state,{page:1,range:null,keyword:'',severity:'',seed:'',case:null});
+  }
   state.config=config;
   const demo=config.mode==='demo', node=$('#connection-badge');
   node.textContent=demo?'演练 · 合成数据':config.offline?'离线模式':config.ready?config.instance:'未配置连接';
@@ -75,6 +94,7 @@ function heading(eyebrow,title,subtitle,buttons='') {
 function modal(title,body,footer='') {$('#dialog').classList.remove('evidence-drawer');$ ('#dialog-content').innerHTML=`<div class="dialog-header"><h2 id="dialog-title">${esc(title)}</h2><button class="close-button" data-action="close" aria-label="关闭">×</button></div><div class="dialog-body">${body}</div>${footer?`<div class="dialog-footer">${footer}</div>`:''}`;if(!$('#dialog').open)$('#dialog').showModal();const field=$('input:not([type=checkbox])',$('#dialog'));if(field)field.focus();}
 function closeModal() {$('#dialog').close();}
 async function route() {
+  workspace.destroy();
   market.destroy();
   ops.destroy();
   desk.destroy();
@@ -90,21 +110,15 @@ async function route() {
   const version=++state.routeVersion;
   clearTimeout(agentTimer);
   const [page,id,tab,snapshotId]=location.hash.replace('#','').split('/');
-  document.querySelectorAll('[data-nav]').forEach(el=>el.classList.toggle('active',el.dataset.nav===(page==='market'?'playbooks':page==='agent'?'collab':page==='case'?'cases':page==='graph'?'fusion':page||'overview')));
-  const label=({overview:'调查总览',fusion:'证据关联',graph:'关系图谱',exchange:'情报交换',intel:'情报中心',sources:'数据源中心',market:'模板市场',ops:'运营分析',desk:'协作中心',playbooks:'剧本中心',evaluation:'评估中心',management:'Agent 管理',collab:'协同调查',agent:'自主调查',watch:'值守中心',mcp:'MCP 管理',cases:'调查档案',case:'调查详情',settings:'连接设置'})[page]||'调查总览';
-  document.title=label+' · TraceLens';
-  for(const node of document.querySelectorAll('[data-nav]')) {
-    if(node.classList.contains('active')) node.setAttribute('aria-current','page');
-    else node.removeAttribute('aria-current');
-  }
-  const nav=document.querySelector('nav');
-  const selected=nav.querySelector('.active');
-  if(selected && nav.scrollWidth>nav.clientWidth) nav.scrollLeft=selected.offsetLeft-nav.offsetLeft-(nav.clientWidth-selected.clientWidth)/2;
+  shell.sync(page,id);
   $('#main').innerHTML=busy('正在加载…');
   try {
+    if(!page||page==='home')return await workspace.show();
+    if(page==='system')return await shell.system();
+    if(page==='about')return shell.about();
     if(page==='market')return await market.show(id,tab,snapshotId);
     if(page==='ops')return await ops.show(id,tab,snapshotId);
-    if(page==='desk')return desk.show(id,tab);
+    if(page==='desk')return await desk.show(id,tab);
     if(page==='playbooks')return await playbooks.show(id,tab,snapshotId);
     if(page==='evaluation')return await evaluation.show(id,tab);
     if(page==='management')return await management.show(id,tab);
@@ -127,7 +141,7 @@ async function route() {
       return;
     }
     if(page==='settings') return renderSettings();
-    if(page==='cases') {const cases=await api('/api/cases');if(version===state.routeVersion) renderCases(cases);return;}
+    if(page==='cases')return await library.show();
     if(page==='case'&&id) {
       const data=await api('/api/cases/'+encodeURIComponent(id));
       if(version!==state.routeVersion) return;
@@ -142,7 +156,8 @@ async function route() {
     }
     renderOverview();
     if(state.config.ready) await loadOverview(version);
-  } catch(error){if(version===state.routeVersion)$('#main').innerHTML=heading('WORKSPACE','暂时无法加载','请检查连接后重试。')+`<div class="callout error">${esc(error.message)}</div><button class="button" data-action="refresh">重新加载</button>`;}
+  } catch(error){if(version===state.routeVersion)$('#main').innerHTML=heading('WORKSPACE','暂时无法加载','请检查连接后重试。')+`<div class="callout error">${esc(error.message)}</div><div class="actions"><button class="button" data-action="refresh">重新加载</button><a class="button" href="#system">检查配置</a><a href="#home">返回工作台</a></div>`;}
+  finally{shell.restore(version)}
 }
 function renderOverview() {
   if(state.config.offline&&state.config.mode!=='demo'){
@@ -181,35 +196,6 @@ function renderHosts(data) {
   $('#host-list').innerHTML=items.length?`<div class="table-wrap"><table><thead><tr><th>告警主机 / 资产</th><th>严重级别</th><th>最近威胁</th><th>最近发现</th><th>处置状态</th><th></th></tr></thead><tbody>${items.map(row=>`<tr><td>${row.machine?entityLink(row.machine):'未知'}<span class="cell-secondary">${esc(row.asset_name||row.machine_name||'未命名资产')}</span></td><td>${severityBadge(row.max_severity??row.threat?.severity)}</td><td class="row-title">${esc(row.threat_name||row.threat?.name||'—')}<span class="cell-secondary">${esc(directions[row.direction]||row.direction||'')}</span></td><td>${esc(stamp(row.last_occ_time||row.time))}</td><td>${badge(row.host_disposal_status===3?'已处理':'待复核',row.host_disposal_status===3?'green':'orange')}</td><td><div class="actions"><button class="button ghost" data-action="new" data-ip="${esc(row.machine||'')}">单次调查</button><button class="button small" data-action="agent-host" data-ip="${esc(row.machine||'')}">${icon('agent')} 自主调查</button></div></td></tr>`).join('')}</tbody></table></div>`:empty('当前范围没有告警主机','可调整时间或筛选条件；无结果不代表环境没有风险。');
   $('#host-list').innerHTML+=`<div class="pagination"><span>第 ${state.page} 页 · 当前返回 ${items.length} 条${data.page?.total_num!==undefined?' · 共 '+esc(data.page.total_num)+' 条':''}</span><div class="actions"><button class="button small" data-action="prev-page" ${state.page<=1?'disabled':''}>上一页</button><button class="button small" data-action="next-page" ${items.length<20?'disabled':''}>下一页</button></div></div>`;
 }
-function renderCases(cases) {
-  state.archive=cases;
-  $('#main').innerHTML=heading('CASE LIBRARY','调查档案',state.account?'只显示当前账号的调查。':'档案保存在本机，最近更新的排在前面。',
-    `<a class="button primary" href="#agent">${icon('agent')} 新建自主调查</a>`)+`<section class="panel">
-    <div class="toolbar">
-      <input type="search" id="case-filter" placeholder="搜索 IP、域名或标题" aria-label="搜索调查档案">
-      <select id="case-filter-status" aria-label="筛选档案状态"><option value="">全部状态</option>
-      ${Object.entries(statuses).map(([value,label])=>`<option value="${value}">${label}</option>`).join('')}</select>
-      <label class="check"><input type="checkbox" id="agent-only"> 仅 Agent 调查</label><span class="spacer"></span>
-      <small id="case-count" role="status"></small>
-    </div><div id="case-list"></div></section>`;
-  filterCases();
-}
-function filterCases() {
-  const term=$('#case-filter').value.trim().toLowerCase(), status=$('#case-filter-status').value;
-  const cases=state.archive.filter(c=>(!status||c.status===status)&&(!$('#agent-only').checked||c.agent_snapshot||c.collab_run)&&
-    (c.ip+' '+c.title).toLowerCase().includes(term));
-  $('#case-count').textContent=`${cases.length} / 最近 ${state.archive.length} 份档案`;
-  $('#case-list').innerHTML=cases.length?`<div class="table-wrap"><table class="archives">
-    <thead><tr><th>调查对象</th><th>数据来源</th><th>状态</th><th>最后更新</th><th>操作</th></tr></thead>
-    <tbody>${cases.map(c=>`<tr>
-      <td><a class="ip" href="#case/${esc(c.id)}">${esc(c.ip)}</a><span class="cell-secondary">创建于 ${stamp(c.created_at)}</span></td>
-      <td>${c.source.startsWith('demo:')?badge('合成演练','orange'):esc(c.source)}</td>
-      <td>${statusBadge(c.status)}</td><td>${stamp(c.updated_at)}</td>
-      <td><div class="actions">${c.collab_run?`<a class="button small" href="#collab/${c.collab_run}">协同调查</a>`:''}${c.agent_snapshot?`<a class="button small" href="#case/${esc(c.id)}/agent/${esc(c.agent_snapshot)}">自主调查</a>`:''}
-      <a class="button ghost" href="#case/${esc(c.id)}">查看档案 →</a></div></td></tr>`).join('')}</tbody>
-    </table></div>`:state.archive.length?empty('没有匹配的调查','请调整关键词或筛选条件。'):
-    empty('还没有调查档案','每次查询都会保存一份证据快照。','<a class="button" href="#agent">开始自主调查 →</a>');
-}
 function renderSettings() {
   const c=state.config;
   const configured=!c.offline&&c.tdp_url&&c.tdp_key_set&&c.tdp_secret_set;
@@ -222,18 +208,28 @@ function newInvestigation(ip='', chosenRange=null) {
   modal('发起调查',`<form id="investigate-form"><div class="field"><label for="target-ip">调查对象</label><input id="target-ip" name="ip" placeholder="输入 IPv4、IPv6 或完整域名" value="${esc(ip)}" required></div><div class="divider"></div><div class="form-grid">${inputField('开始时间','time_from',localInput(range.time_from),'datetime-local','','required')}${inputField('结束时间','time_to',localInput(range.time_to),'datetime-local','','required')}</div><p class="subtitle">使用本机时区。单次不超过 31 天；建议先从最近 24 小时开始。只读查询会自动保存一份调查快照。</p><div class="form-footer"><button class="button primary" type="submit">查询并建立调查</button><button class="button" type="button" data-action="close">取消</button></div><p id="form-error" class="inline-error"></p></form>`);
 }
 function currentSnapshot(){return state.case?.snapshots[state.snapshot];}
+function caseNavigation(){
+  const groups=[['调查判断','overview'],['证据时间线','timeline','groups','network','related'],['执行与复核','work','agent'],
+    ['记录与复查','notes','memory','remediation'],['AI 辅助分析','ai']];
+  const current=groups.find(g=>g.slice(1).includes(state.tab));
+  return `<div class="tabs tl-case-tabs" role="tablist">${groups.map(g=>`<button class="tab ${current===g?'active':''}" role="tab" aria-selected="${current===g}" data-action="case-tab" data-tab="${g[1]}">${g[0]}</button>`).join('')}</div>
+    ${current?.length>2?`<div class="tl-group tl-jump">${current.slice(1).map(k=>`<button class="button small ${k===state.tab?'':'ghost'}" data-action="case-tab" data-tab="${k}" aria-pressed="${k===state.tab}">${caseTabs[k]}</button>`).join('')}</div>`:''}`;
+}
 function renderCase() {
   const c=state.case, snap=currentSnapshot(), a=snap.analysis;
   document.title=c.ip+' · TraceLens';
+  shell.rememberCase(c,snap,state.tab);
   const coverage=a.coverage, demo=c.source.startsWith('demo:');
   $('#main').innerHTML=`<div class="case-heading">
     <div class="case-title"><a href="#cases" class="back">调查档案</a><span class="muted">/</span><h1>${esc(c.ip)}</h1>
       ${statusBadge(c.status)}${demo?badge('合成演练','orange'):badge('真实档案','blue')}</div>
-    <div class="actions"><a class="button" href="#playbooks/case/${c.id}/${snap.id}">${icon('playbooks')} 剧本调查</a>
-       <a class="button" href="#collab/new/${c.id}/${snap.id}">${icon('agent')} 协同调查</a>
-      <button class="button" data-action="export">${icon('download')} 导出报告</button>
-    <button class="button primary" data-action="watch-join">${icon('watch')} 加入值守</button>
-    <button class="button" data-action="recheck">${icon('refresh')} 后续复查</button></div></div>
+    <div class="actions">
+      <a class="button" href="#collab/new/${c.id}/${snap.id}">${icon('agent')} 协同调查</a>
+      <a class="button" href="#playbooks/case/${c.id}/${snap.id}">${icon('playbooks')} 剧本调查</a>
+      <details class="tl-extra"><summary class="button">更多操作 ⌄</summary>
+        <div class="panel"><button class="button ghost" data-action="watch-join">${icon('watch')} 加入值守</button>
+        <button class="button ghost" data-action="recheck">${icon('refresh')} 后续复查</button></div></details>
+      <button class="button primary" data-action="export">${icon('download')} 预览与导出</button></div></div>
     <div class="snapshot-bar">
       <select id="snapshot" aria-label="证据快照">${c.snapshots.map((s,i)=>`<option value="${i}" ${state.snapshot===i?'selected':''}>快照 ${i+1} · ${s.kind==='initial'?'首次调查':'后续复查'} · ${stamp(s.created_at)}</option>`).join('')}</select>
       <span>${stamp(a.time_from)} — ${stamp(a.time_to)}</span>
@@ -245,24 +241,25 @@ function renderCase() {
           ${coverage.partial?'<button class="button small" type="button" data-action="narrow-window">缩小窗口继续查询</button>':''}</div>
       </details>
     </div>
-  ${c.playbook_runs?.length?`<div class="callout actions">关联剧本 ${c.playbook_runs.slice(0,5).map(r=>`<a href="#playbooks/run/${r.id}">${esc(r.book_name)} · v${r.book_version} ↗</a>`).join('')}</div>`:''}
+  ${c.playbook_runs?.some(r=>r.snapshot_id===snap.id)?`<div class="callout actions">关联剧本 ${c.playbook_runs.filter(r=>r.snapshot_id===snap.id).slice(0,5).map(r=>`<a href="#playbooks/run/${r.id}">${esc(r.book_name)} · v${r.book_version} ↗</a>`).join('')}</div>`:''}
   ${watchEvidence(snap.watch,refButtons)}
   ${snap.comparison?`<div class="callout"><p><strong>复查观察：</strong>${esc(snap.comparison.statement)}<br>前次 ${snap.comparison.before_events} 条 → 本次 ${snap.comparison.after_events} 条。${esc(snap.comparison.note)}</p></div>`:''}
   ${snap.remediation_comparison?remediationResult(snap.remediation_comparison):''}
-  <div class="tabs" role="tablist">${Object.entries(caseTabs).map(([id,label])=>`<button class="tab ${state.tab===id?'active':''}" role="tab" aria-selected="${state.tab===id}" data-action="case-tab" data-tab="${id}">${label}</button>`).join('')}</div>
+  ${caseNavigation()}
   ${state.tab==='overview'?`<div class="stats">${[['归并事件',a.summary.groups??a.summary.events,`${a.summary.events} 条原始证据`],['目标受害且成功',a.target_kind==='domain'?'不适用':a.summary.success,a.target_kind==='domain'?'域名不是主机身份':'要求明确受害角色字段'],['远控类连接记录',a.target_kind==='domain'?'不适用':a.summary.remote,a.target_kind==='domain'?'请选择关联 IP 继续调查':'原始记录数，重复记录见归并事件'],['目标发起内网通信',a.target_kind==='domain'?'不适用':a.summary.lateral,a.target_kind==='domain'?'域名不具有通信源角色':'通信源角色，不等于攻击成功']].map(([label,v,foot])=>`<div class="stat"><div class="stat-label">${label}</div><div class="stat-value">${v}</div><div class="stat-foot">${foot}</div></div>`).join('')}</div>`:''}
-  ${['overview','ai'].includes(state.tab)?'<div id="mem-banner"></div><div id="ti-inline"></div>':''}
+  ${state.tab==='ai'?'<div id="mem-banner"></div><div id="ti-inline"></div>':''}
   <div id="case-content"></div>`;
   renderCaseContent();
-  const tabs=$('.tabs'), selected=$('.tab.active');
+  const tabs=$('.tl-case-tabs'), selected=$('.tl-case-tabs .tab.active');
   if(selected) tabs.scrollLeft=selected.offsetLeft-(tabs.clientWidth-selected.clientWidth)/2;
 }
 
 function renderCaseContent() {
   const c=state.case,snap=currentSnapshot(),a=snap.analysis;
   clearTimeout(agentTimer);
-  if($('#ti-inline'))intel.context($('#ti-inline'),snap);
-  if($('#mem-banner')) memory.loadCase($('#mem-banner'));
+  if(state.tab==='ai'&&$('#ti-inline'))intel.context($('#ti-inline'),snap);
+  if(state.tab==='ai'&&$('#mem-banner')) memory.loadCase($('#mem-banner'));
+  if(state.tab==='work')return renderWork(c,snap);
   if(state.tab==='memory'){
     $('#case-content').innerHTML='<div id="mem-case">正在检索历史证据…</div>';
     memory.loadCase($('#mem-case'));
@@ -270,7 +267,13 @@ function renderCaseContent() {
     $('#case-content').innerHTML=agentPanel(c.source,snap,state.agentRun);
     if(isActive(snap.agent_runs?.at(-1))) scheduleProgress(c,snap);
   } else if(state.tab==='overview') {
-    $('#case-content').innerHTML=`<div class="case-layout"><div class="stack"><section class="assessment-card"><div class="assessment-icon">◎</div><div><div class="eyebrow">查询结果摘要</div><h2>${esc(a.assessment)}</h2><p>依据 ${a.summary.events} 条记录整理 · 规则辅助判断 · 尚待人工确认</p></div></section><div class="investigation-progress"><span class="done">✓ 确定对象</span><i></i><span class="done">✓ 收集证据</span><i></i><span class="current">③ 核查判断</span><i></i><span>④ 记录与复查</span></div>${a.hypotheses.map(h=>`<section class="panel question"><div class="question-top"><h3>${esc(h.question)}</h3>${badge(h.state,h.evidence.length?'orange':'outline')}</div><p>${esc(h.finding)}</p><div class="refs">${h.evidence.slice(0,12).map(ref=>`<button class="ref" data-action="evidence" data-ref="${ref}">${ref} ↗</button>`).join('')}${h.evidence.length>12?`<span class="muted">另有 ${h.evidence.length-12} 条，见时间线</span>`:''}</div>${h.opposing_evidence?.length?`<p class="subtitle">对应失败记录（不能否定其他成功事件）：${refButtons(h.opposing_evidence)}</p>`:''}<p class="subtitle">缺失：${esc((h.missing||[]).join('、'))}</p></section>`).join('')}<section class="panel"><div class="panel-header"><h2>待核实事项</h2></div><div class="panel-body"><ul class="checklist">${a.gaps.map(g=>`<li>${esc(g)}</li>`).join('')}</ul></div></section></div><aside class="stack"><section class="panel"><div class="panel-header"><h2>下一步调查</h2></div><div class="panel-body"><ul class="checklist">${a.next_steps.map(g=>`<li>${esc(g)}</li>`).join('')}</ul></div></section><section class="panel"><div class="panel-header"><h2>调查状态</h2></div><div class="panel-body"><select id="case-status" aria-label="调查状态">${Object.entries(statuses).map(([v,t])=>`<option value="${v}" ${c.status===v?'selected':''}>${t}</option>`).join('')}</select><button class="button small" data-action="save-status">更新状态</button><p class="subtitle">只更新调查档案，不修改 TDP 处置状态。归档不代表风险已消除。</p></div></section><section class="panel"><div class="panel-header"><h2>关联资产快照</h2></div><div class="panel-body">${assetCards(a)}</div></section></aside></div>`;
+    $('#case-content').innerHTML=`<div class="case-layout"><div class="stack"><section class="assessment-card"><div class="assessment-icon">${icon('shield')}</div><div><h2>${esc(a.assessment)}</h2><p>依据 ${a.summary.events} 条记录整理 · 规则辅助判断 · 尚待人工确认</p></div></section>${a.hypotheses.map(h=>`<section class="panel question"><div class="question-top"><h3>${esc(h.question)}</h3>${badge(h.state,h.evidence.length?'orange':'outline')}</div><p>${esc(h.finding)}</p><div class="refs">${h.evidence.slice(0,12).map(ref=>`<button class="ref" data-action="evidence" data-ref="${ref}">${ref} ↗</button>`).join('')}${h.evidence.length>12?`<span class="muted">另有 ${h.evidence.length-12} 条，见时间线</span>`:''}</div>${h.opposing_evidence?.length?`<p class="subtitle">对应失败记录（不能否定其他成功事件）：${refButtons(h.opposing_evidence)}</p>`:''}<p class="subtitle">缺失：${esc((h.missing||[]).join('、'))}</p></section>`).join('')}<section class="panel"><div class="panel-header"><h2>待核实事项</h2></div><div class="panel-body"><ul class="checklist">${a.gaps.map(g=>`<li>${esc(g)}</li>`).join('')}</ul></div></section></div><aside class="stack"><div id="mem-banner"></div><div id="ti-inline"></div><section class="panel"><div class="panel-header"><h2>下一步调查</h2></div><div class="panel-body"><ul class="checklist">${a.next_steps.map(g=>`<li>${esc(g)}</li>`).join('')}</ul></div></section><section class="panel"><div class="panel-header"><h2>调查状态</h2></div><div class="panel-body"><select id="case-status" aria-label="调查状态">${Object.entries(statuses).map(([v,t])=>`<option value="${v}" ${c.status===v?'selected':''}>${t}</option>`).join('')}</select><button class="button small" data-action="save-status">更新状态</button><p class="subtitle">只更新调查档案，不修改 TDP 处置状态。归档不代表风险已消除。</p></div></section><section class="panel"><div class="panel-header"><h2>关联资产快照</h2></div><div class="panel-body">${assetCards(a)}</div></section></aside></div>`;
+    intel.context($('#ti-inline'),snap);
+    memory.loadCase($('#mem-banner'));
+    if(state.identity.roles.includes('auditor')){
+      $('#case-status').disabled=true;
+      $('[data-action="save-status"]').hidden=true;
+    }
   } else if(state.tab==='groups') {
     renderGroups(a);
   } else if(state.tab==='related') {
@@ -279,11 +282,15 @@ function renderCaseContent() {
     renderRemediations(c);
   } else if(state.tab==='timeline') {
     $('#case-content').innerHTML=`<section class="panel"><div class="panel-header"><h2>证据时间线 <small>· ${a.evidence.length} 条</small></h2><span class="muted">按事件时间升序</span></div><div class="toolbar"><input id="evidence-search" placeholder="筛选威胁名称、IP 或 IOC" aria-label="筛选证据"><select id="evidence-direction" aria-label="证据方向"><option value="">全部方向</option>${Object.entries(directions).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div><div id="timeline-items"></div></section>`;
+    const filters=timelineFilters.get(snap.id);
+    if(filters){$('#evidence-search').value=filters.term;$('#evidence-direction').value=filters.direction}
     renderTimeline();
   } else if(state.tab==='network') {
     renderNetwork(a);
   } else if(state.tab==='notes') {
     $('#case-content').innerHTML=`<section class="panel narrow"><div class="panel-header"><h2>人工调查记录</h2>${badge('所有快照共享','outline')}</div><div class="panel-body"><form id="note-form"><label for="note" class="block">记录判断、核查结果或处置时间</label><p class="subtitle">明确哪些操作已执行，哪些仍待验证。</p><textarea id="note" name="text" required maxlength="5000" placeholder="例如：已联系资产责任人，确认该外连不属于正常业务。下一步核查终端进程。"></textarea><div class="form-footer"><button class="button primary" type="submit">保存记录</button></div></form><div>${c.notes.length?c.notes.slice().reverse().map(n=>`<div class="note"><small>${stamp(n.created_at)} · 人工记录</small><p>${esc(n.text)}</p></div>`).join(''):empty('还没有人工记录','可记录已确认的事实、待查问题和处置时间。')}</div></div></section>`;
+    const note=$('#note');note.value=noteDrafts.get(c.id)||'';
+    note.oninput=()=>{if(note.value)noteDrafts.set(c.id,note.value);else noteDrafts.delete(c.id)};
   } else {
     const ai=snap.ai, latest=state.snapshot===c.snapshots.length-1&&!c.source.startsWith('demo:');
     $('#case-content').innerHTML=`<section class="panel"><div class="panel-header"><h2>AI 辅助分析</h2>${badge('需人工复核','orange')}</div><div class="panel-body"><div class="callout"><p>AI 只接收所选快照前 100 条证据的字段摘要，不接收原始日志载荷或 TDP 凭据。分析不会自动执行处置操作。</p></div>${ai?`<p class="subtitle">模型：${esc(ai.model)} · ${stamp(ai.created_at)} · 发送 ${ai.sent_evidence} 条证据</p>${ai.warnings.map(w=>`<div class="callout warning">${esc(w)}</div>`).join('')}${ai.claims?ai.claims.map(renderClaim).join(''):`<div class="report-text">${esc(ai.text)}</div>`}<div class="divider"></div>`:empty('尚未生成模型分析',state.config.ai_ready?'可以先预览即将发送的字段，再决定是否分析。':'在连接设置中配置模型后即可使用。真实查询和规则判断不依赖模型。')}${latest?`<label class="check mem-consent"><input id="include-memory" type="checkbox">附带历史研判、已审核知识正文和本地情报摘要（发送前预览）</label><button class="button primary" data-action="ai-preview" ${state.config.ai_ready?'':'disabled'}>预览数据并分析</button>`:'<p class="muted">历史快照及合成演练不执行模型调用；真实调查的最新快照可生成分析。</p>'} <a class="button" href="#settings">模型设置</a></div></section>`;
@@ -322,13 +329,18 @@ function peerModal(ip) {
 }
 function renderTimeline() {
   const term=($('#evidence-search')?.value||'').toLowerCase(),direction=$('#evidence-direction')?.value||'';
+  timelineFilters.set(currentSnapshot().id,{term:$('#evidence-search').value,direction});
   const events=currentSnapshot().analysis.evidence.filter(e=>(!direction||e.direction===direction)&&(!term||[e.name,e.src_ip,e.dest_ip,e.indicator,e.ref].join(' ').toLowerCase().includes(term)));
   $('#timeline-items').innerHTML=events.length?`<div class="timeline">${events.map(e=>`<article class="timeline-item"><div class="time">${new Date(e.time*1000).toLocaleTimeString('zh-CN',{hour12:false})}<small>${new Date(e.time*1000).toLocaleDateString('zh-CN')}</small></div><div class="track-dot"></div><div class="timeline-content"><h3>${esc(e.name)}</h3><p>${e.src_ip?entityLink(e.src_ip):'未知'} → ${e.dest_ip?entityLink(e.dest_ip):'未知'}</p>${e.indicator?`<p class="wrap-anywhere">线索：${e.indicator.length<=512?entityLink(e.indicator):esc(e.indicator)}</p>`:''}<div class="timeline-tags">${severityBadge(e.severity)}${badge(e.role?.label||'角色未知','outline')}${badge(directions[e.direction]||'方向未知')}${badge(e.result==='success'?'TDP 标记成功':e.result==='failed'?'TDP 标记失败':'结果待确认',e.result==='success'?'red':'outline')}<button class="ref" data-action="evidence" data-ref="${e.ref}">${e.ref} · 查看原始证据 ↗</button></div></div></article>`).join('')}</div>`:empty('没有匹配的证据','可调整筛选条件或调查时间范围。');
 }
 function evidenceModal(ref, snap=currentSnapshot(), origin=state.case) {const e=snap.analysis.evidence.find(e=>e.ref===ref);if(!e)return;modal(origin.ip+' · '+ref+' · 原始证据',`<div class="detail-grid"><div><label>事件</label>${esc(e.name)}</div><div><label>时间</label>${stamp(e.time)}</div><div><label>目标角色</label>${esc(e.role?.label||'未知')}</div><div><label>采集时间</label>${stamp(e.provenance?.collected_at)}<small class="block">${esc(e.provenance?.time_basis||'')}</small></div><div><label>来源节点</label>${esc(e.provenance?.node||'未返回')}</div><div><label>平台来源</label><span class="wrap-anywhere">${esc(e.provenance?.source||origin.source)}</span></div><div class="field full"><label>规范化原始记录 SHA-256</label><span class="wrap-anywhere">${esc(e.provenance?.sha256||'未计算')}</span><small>用于内容一致性核对，不是数字签名或完整取证保全链。</small></div><div><label>原始 ID</label><span class="wrap-anywhere">${esc(e.id)}</span>${e.provenance?.original_id_returned===false?'<small class="block">原记录无 ID，此处使用内容指纹。</small>':''}</div><div><label>记录来源</label>${origin.source.startsWith('demo:')?'合成案例演练':'TDP 日志调查 API'}</div></div><pre class="code">${esc(JSON.stringify(e.raw,null,2))}</pre><p class="subtitle">原始证据是外部数据，可能包含攻击者控制的内容。此处仅作为文本展示。</p>`);$('#dialog').classList.add('evidence-drawer');}
 async function updateCase(data) {
+  const prior=currentSnapshot()?.id;
+  const longer=data.snapshots.length>state.case.snapshots.length;
+  data.playbook_runs=state.case.playbook_runs;data.collab_runs=state.case.collab_runs;
   state.case=data;
-  state.snapshot=data.snapshots.length-1;
+  const index=data.snapshots.findIndex(x=>x.id===prior);
+  state.snapshot=longer||index<0?data.snapshots.length-1:index;
   syncCaseLocation();
   renderCase();
 }
@@ -336,6 +348,9 @@ async function previewAI() {const action=$('#include-memory')?.checked?'ai-memor
 document.addEventListener('click',event=>{
   const button=event.target.closest('[data-action]');if(!button)return;
   const name=button.dataset.action;
+  if(button.closest('.tl-extra'))button.closest('.tl-extra').open=false;
+  if(name.startsWith('tl-'))return action(button,()=>['tl-find','tl-theme','tl-launch','tl-domain','tl-fill'].includes(name)?shell.click(button):workspace.click(button));
+  if(name.startsWith('lib-'))return action(button,()=>library.click(button));
   if(name.startsWith('mk-'))return action(button,()=>market.click(button));
   if(name.startsWith('op-'))return action(button,()=>ops.click(button));
   if(name.startsWith('dk-'))return action(button,()=>desk.click(button));
@@ -364,14 +379,14 @@ document.addEventListener('click',event=>{
   }
   if(name==='agent-latest'){state.agentRun=null;return renderCaseContent();}
   if(name==='close')return closeModal();
-  if(name==='new')return newInvestigation(button.dataset.ip||'');
+  if(name==='new')return action(button,()=>shell.launch(button.dataset.ip||''));
   if(name==='case-tab'){
     state.tab=button.dataset.tab;
     syncCaseLocation();
     if(['agent','related'].includes(state.tab)) return route();
     return renderCase();
   }
-  if(name==='evidence')return evidenceModal(button.dataset.ref);
+  if(name==='evidence'){evidenceModal(button.dataset.ref);$('#dialog').classList.add('evidence-drawer');return}
   if(name==='peer')return peerModal(button.dataset.peer);
   if(name==='group')return groupModal(button.dataset.group);
   if(name==='narrow-window')return narrowModal();
@@ -402,10 +417,11 @@ document.addEventListener('click',event=>{
       return;
     }
     if(name==='demo-mode'||name==='live-mode'){
+      if(name==='demo-mode'&&state.config.ready&&state.config.mode!=='demo'&&!confirm('进入演练会暂停真实环境的自动任务，确认继续？'))return;
       setConfig(await api('/api/mode',{mode:name==='demo-mode'?'demo':'live'}));
       Object.assign(state,{page:1,keyword:'',severity:'',range:null});
-      if(location.hash==='#overview') return route();
-      location.hash='overview';
+      if(location.hash==='#home'||!location.hash)return route();
+      location.hash='home';
       return;
     }
     if(name==='refresh')return route();
@@ -413,7 +429,7 @@ document.addEventListener('click',event=>{
     if(name==='test-connection'){const result=await api('/api/connection/test',{});$('#connection-result').innerHTML=`<div class="callout"><p>连接成功 · ${stamp(result.checked_at)}<br>过去 24 小时待处理失陷主机：${esc(result.data.compromised_host_count??'—')} 台。</p></div>`;toast('TDP 签名鉴权和只读查询验证成功');}
     if(name==='pivot'){const parent=state.case.id,snapshot=currentSnapshot().id;const child=await api(`/api/cases/${parent}/pivot`,{target:button.dataset.target,snapshot_id:snapshot});closeModal();state.tab='overview';location.hash='case/'+child.id;toast('已建立关联调查并保留双向来源');return;}
     if(name==='save-status'){await updateCase(await api(`/api/cases/${state.case.id}/status`,{status:$('#case-status').value}));toast('已更新调查状态');}
-    if(name==='export'){const data=await api(`/api/cases/${state.case.id}/export`);const url=URL.createObjectURL(new Blob([data.markdown],{type:'text/markdown;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=`TraceLens-${state.case.ip.replaceAll(':','-')}.md`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('已导出最新快照报告，报告包含调查数据，请妥善保存');}
+    if(name==='export')return reportPreview();
     if(name==='ai-preview')await previewAI();
     if(name==='ai-generate'){if(!$('#ai-consent').checked)throw new Error('请先确认数据发送范围。');const data=await api(`/api/cases/${state.case.id}/ai`,{consent:true,endpoint:state.aiPreview.endpoint,snapshot_id:state.aiPreview.snapshot_id,history:state.aiPreview.packet.history});closeModal();state.tab='ai';await updateCase(data);toast('分析完成，请核对证据引用');}
   });
@@ -422,9 +438,14 @@ document.addEventListener('submit',event=>{
   event.preventDefault();const form=event.target,button=form.querySelector('button[type="submit"]');
   const values=Object.fromEntries(new FormData(form));
   action(button,async()=>{
+    if(form.id==='tl-launch')return shell.submit(form,values);
+    if(form.id.startsWith('lib-'))return library.submit(form,values);
     if(form.id.startsWith('mk-'))return market.submit(form,values);
     if(form.id.startsWith('op-'))return ops.submit(form,values);
-    if(form.id.startsWith('dk-'))return desk.submit(form,values);
+    if(form.id.startsWith('dk-')){
+      if(form.id==='dk-act'&&['','#home'].includes(location.hash))workspace.follow();
+      return desk.submit(form,values);
+    }
     if(form.id.startsWith('pb-'))return playbooks.submit(form,values);
     if(form.id.startsWith('ev-'))return evaluation.submit(form,values);
     if(form.id.startsWith('mg-'))return management.submit(form,values);
@@ -445,7 +466,12 @@ document.addEventListener('submit',event=>{
       catch(error){$('#form-error').textContent=error.message;throw error;}
     }
     if(form.id==='remediation-form'){await updateCase(await api(`/api/cases/${state.case.id}/remediation`,{...values,performed_at:Math.floor(new Date(values.performed_at).getTime()/1000)}));state.tab='remediation';renderCase();toast('已保存用户声明的处置记录，未执行远端操作');}
-    if(form.id==='note-form'){state.tab='notes';await updateCase(await api(`/api/cases/${state.case.id}/note`,{text:values.text}));toast('记录已保存');}
+    if(form.id==='note-form'){
+      const id=state.case.id,doc=await api(`/api/cases/${id}/note`,{text:values.text});
+      if(noteDrafts.get(id)===values.text)noteDrafts.delete(id);
+      if(state.case?.id===id&&form.isConnected)await updateCase(doc);
+      toast('记录已保存');
+    }
   });
 });
 document.addEventListener('change',event=>{
@@ -453,7 +479,6 @@ document.addEventListener('change',event=>{
   intel.change(event.target).catch(e=>toast(e.message,true));
   mcp.change(event.target);
   watch.change(event.target);
-  if(event.target.matches('#case-filter-status,#agent-only')) filterCases();
   if(event.target.id==='hours'){state.hours=Number(event.target.value);state.page=1;loadOverview().catch(e=>toast(e.message,true));}
   if(event.target.id==='snapshot'){
     state.snapshot=Number(event.target.value);state.agentRun=null;syncCaseLocation();renderCase();
@@ -465,15 +490,15 @@ document.addEventListener('change',event=>{
 document.addEventListener('input',event=>{
   const field=event.target;
   if(field.id==='evidence-search') renderTimeline();
-  if(field.id==='case-filter') filterCases();
   if(field.id==='agent-target') document.querySelectorAll('[data-action=preset]').forEach(el=>
     el.setAttribute('aria-pressed',el.dataset.ip===field.value.trim()));
   if(field.matches('#agent-form input[type=datetime-local]')) document.querySelectorAll('[data-action=range]').forEach(el=>el.setAttribute('aria-pressed','false'));
 });
 document.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&event.target.matches('.graph-node')){event.preventDefault();peerModal(event.target.dataset.peer);}});
+window.addEventListener('beforeunload',e=>{if(noteDrafts.size){e.preventDefault();e.returnValue=''}});
 window.addEventListener('hashchange',()=>{closeModal();route();});
 try {const bootstrap=await api('/api/bootstrap');state.token=bootstrap.token;
-  state.account=bootstrap.account;
+  state.account=bootstrap.account;state.identity=bootstrap.identity;state.version=bootstrap.version;
   $('#app-version').textContent='v'+bootstrap.version;
   if(state.account) {
     $('.local-mark').textContent='Team · '+state.account;
@@ -577,4 +602,38 @@ function scheduleProgress(c,snap,delay=750) {
       scheduleProgress(c,snap,3500);
     }
   },delay);
+}
+
+function renderWork(c,snap){
+  const flows=(c.playbook_runs||[]).filter(r=>r.snapshot_id===snap.id);
+  const rounds=(c.collab_runs||[]).filter(r=>r.snapshot_id===snap.id);
+  const label={running:'执行中',waiting_human:'待人工处理',failed:'失败',finished:'已完成',interrupted:'已中断',stopped:'已停止',paused:'暂停'};
+  const all=[...flows.map(r=>({...r,href:'playbooks/run/'+r.id,title:r.book_name})),
+    ...rounds.map(r=>({...r,href:'collab/'+r.id,title:'协同调查'})),
+    ...(snap.agent_runs||[]).map(r=>({...r,href:'case/'+c.id+'/agent/'+snap.id,title:'自主调查'}))].sort((a,b)=>b.started_at-a.started_at);
+  const target=encodeURIComponent(c.ip),a=snap.analysis;
+  $('#case-content').innerHTML=`<div class="tl-recents"><section class="panel"><div class="panel-header"><h2>本次快照的调查记录</h2>${badge(all.length+' 轮','blue')}</div>
+    ${all.map(r=>`<a class="tl-recent" href="#${r.href}">${icon('activity')}<div><strong>${esc(r.title)}</strong><small>${stamp(r.started_at)}</small></div>
+       ${badge(label[r.status]||r.status,'outline')}${icon('arrow')}</a>`).join('')||empty('暂无执行记录','可直接从这份快照开始协同或剧本调查。')}</section>
+    <section class="panel panel-body"><h2>围绕同一对象继续调查</h2><p class="subtitle">沿用本次快照的对象和查询窗口。关联结果取自当前平台已留存的数据。</p>
+       <div class="tl-group"><a href="#fusion/${target}/${a.time_from}/${a.time_to}">统一时间线 ↗</a><a href="#graph/${target}/${a.time_from}/${a.time_to}">关系图谱 ↗</a>
+       <a href="#playbooks/case/${c.id}/${snap.id}">发起剧本复核 ↗</a>
+       <a href="#collab/new/${c.id}/${snap.id}">发起协同调查 ↗</a></div>
+       <button class="button primary" data-action="export">预览当前快照报告</button></section></div>`;
+}
+
+async function reportPreview(){
+  const c=state.case,snap=currentSnapshot(),version=state.routeVersion;
+  const data=await api('/api/cases/'+c.id+'/export/'+snap.id);
+  if(state.routeVersion!==version||snap!==currentSnapshot())return;
+  modal('调查报告 · '+c.ip,`<div class="op-row"><span class="tl-code">快照 ${state.snapshot+1} · ${stamp(snap.created_at)}</span>
+    ${badge(c.source.startsWith('demo:')?'合成演练':'包含调查数据','orange')}</div>
+    <p class="subtitle">调查数据来自当前快照，人工记录和档案状态使用最新值。分享前请核对敏感内容。</p>
+    <pre class="tl-report">${esc(data.markdown)}</pre>`,`<button class="button" data-action="close">关闭</button><button class="button primary" id="tl-report-save">下载 Markdown</button>`);
+  $('#tl-report-save').onclick=()=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([data.markdown],{type:'text/markdown;charset=utf-8'}));
+    a.download='TraceLens-'+c.ip.replaceAll(':','-')+'-'+snap.id.slice(0,8)+'.md';a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),2000);toast('已导出所选快照报告，请妥善保存。');
+  };
 }

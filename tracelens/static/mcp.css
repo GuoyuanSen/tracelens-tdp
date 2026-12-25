@@ -14,15 +14,15 @@
 .mcp-steps li {padding-left:5px;margin-bottom:12px}
 .mcp-steps li::marker {color:var(--accent);font:13px var(--mono)}
 .mcp-steps button {background:transparent;border:0;padding:0}
-.mcp-example {margin:0 22px 22px;padding:16px 18px;border:1px solid #235554;background:#102e35;border-radius:9px;font-size:13px}
+.mcp-example {margin:0 22px 22px;padding:16px 18px;border:1px solid var(--teal-edge);background:var(--positive-fill);border-radius:9px;font-size:13px}
 .mcp-example p {line-height:1.85;margin-top:6px;color:var(--text)}
 .mcp-tool {cursor:pointer;padding:15px 20px;border-bottom:1px solid var(--edge)}
-.mcp-tool:hover {background:#112339}
+.mcp-tool:hover {background:var(--panel)}
 .mcp-tool:last-child {border-bottom:0}
 .mcp-tool small {display:block}
 .mcp-tool>span:first-of-type {flex:1;min-width:0}
 .mcp-tool input {flex-shrink:0}
-.mcp-tool code {font:12px var(--mono);color:#80c2ff;margin-left:8px}
+.mcp-tool code {font:12px var(--mono);color:var(--blue);margin-left:8px}
 .mcp-policy {position:sticky;top:16px}
 .mcp-policy .form-grid {margin-block:18px}
 .mcp-policy .check,.mcp-policy button {margin-top:12px}

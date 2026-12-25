@@ -131,8 +131,11 @@ class Collaboration:
             query+=' AND id NOT IN (SELECT id FROM playbook_runs)'
         args=[scope]
         if cid:
-            query+=' AND cid=? AND sid=?'
-            args.extend([cid,sid])
+            query+=' AND cid=?'
+            args.append(cid)
+            if sid is not None:
+                query+=' AND sid=?'
+                args.append(sid)
         with self.store.connect() as db:
             ids=db.execute(query+' ORDER BY rowid DESC LIMIT 20',args).fetchall()
             result=[]
@@ -504,7 +507,7 @@ class Collaboration:
 
 def report(run):
     labels={'standard':'标准','quick':'快速','deep':'深度'}
-    lines=['# TraceLens · 协同调查报告','',
+    lines=['# TraceLens · 威胁透镜 | 协同调查报告','',
            '起点 %s · %s · 追加查询 %d/%d · 复核 %d 次' % (markdown_text(run['target']),labels[run['mode']],
            run['used'],run['budget'],len(run['reviews'])),run['reason'],'',
            '档案 %s · 快照 %s · 窗口 %s 至 %s（Unix 秒）' % (run['case_id'],run['snapshot_id'],

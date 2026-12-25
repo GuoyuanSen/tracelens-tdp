@@ -18,13 +18,13 @@
 .watch-chart {display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); padding:10px 14px 14px; gap:4px; height:100%;
   background:repeating-linear-gradient(0deg,transparent,transparent 31px,#77d6ee0d 32px)}
 .watch-chart button {display:flex; flex-direction:column; justify-content:end; align-items:center; background:transparent; color:var(--muted); border:0; padding:0; font:12px var(--mono)}
-.watch-chart button:hover,.watch-chart button:focus-visible {color:var(--accent); background:#1c354b; border-radius:6px}
+.watch-chart button:hover,.watch-chart button:focus-visible {color:var(--accent); background:var(--above); border-radius:6px}
 .watch-chart svg {width:100%;max-width:65px;height:116px}
 .watch-cols,.watch-row {display:grid; grid-template-columns:minmax(180px,1.3fr) minmax(116px,.85fr) 1fr 1fr minmax(268px,auto);align-items:center;gap:12px;padding:17px 22px;font-size:13px}
-.watch-cols {background:#15263b;color:var(--muted);padding-block:10px;font-size:12px}
+.watch-cols {background:var(--above);color:var(--muted);padding-block:10px;font-size:12px}
 .watch-row {border-bottom:1px solid var(--edge)}
 .watch-row:last-child {border:0}
-.watch-row:hover {background:#14283b}
+.watch-row:hover {background:var(--above)}
 .watch-row small,.watch-history article>small {display:block; margin-top:6px}
 .watch-row .actions {gap:7px}
 .watch-target .ip {font-size:14px}
@@ -32,10 +32,10 @@
 .watch-form {display:grid; gap:16px}
 .watch-form .form-footer {margin:0}
 .watch-form .ghost {color:var(--critical);margin-left:auto}
-.watch-hint {background:#0d2934;border-radius:7px;padding:14px;overflow-wrap:anywhere;font-size:13px;color:#afd4dc}
+.watch-hint {background:var(--panel);border-radius:7px;padding:14px;overflow-wrap:anywhere;font-size:13px;color:var(--accent)}
 .watch-history article {padding:18px 0; border-top:1px solid var(--edge); margin-top:16px}
 .watch-history .section-heading {margin:0 0 10px}
-.watch-history .watch-metrics {grid-template-columns:repeat(3,1fr);background:#0c1727;border-radius:7px;margin:14px 0;padding:16px 0}
+.watch-history .watch-metrics {grid-template-columns:repeat(3,1fr);background:var(--inset);border-radius:7px;margin:14px 0;padding:16px 0}
 .watch-history .watch-metrics strong {font-size:19px}
 .watch-history p {margin-bottom:10px}
 .watch-history #brief-date {width:auto}

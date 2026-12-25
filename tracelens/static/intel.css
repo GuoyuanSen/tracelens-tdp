@@ -15,18 +15,18 @@
 .ti-actions {flex-wrap:wrap;padding-top:15px;border-top:1px solid var(--edge)}
 .ti-actions>small {margin-right:auto}
 .ti-form {display:grid;gap:16px}
-.ti-hint {border:1px solid #255358;background:#102e36;padding:13px 16px;border-radius:8px;color:#b4dcde;font-size:13px;line-height:1.8}
+.ti-hint {border:1px solid var(--teal-edge);background:var(--positive-fill);padding:13px 16px;border-radius:8px;color:var(--accent);font-size:13px;line-height:1.8}
 .ti-choice {padding:9px 14px;border:1px solid var(--edge);border-radius:8px}
 .ti-choice small {display:block;overflow-wrap:anywhere}
 .ti-form .callout {margin-bottom:0}
 .ti-form textarea {font:13px/1.7 var(--mono);min-height:142px}
-.ti-search {padding:12px 16px;margin-bottom:18px;border-color:#305469;background:linear-gradient(110deg,#103038,#102138)}
+.ti-search {padding:12px 16px;margin-bottom:18px;border-color:var(--border);background:linear-gradient(110deg,var(--positive-fill),var(--panel))}
 .ti-search:focus-within {border-color:#42c5b0}
 .ti-search .icon {width:21px;height:21px;color:var(--accent)}
 .ti-search input {font:15px var(--mono);background:transparent;padding-inline:0;border:none;outline:0}
 .ti-search .button {padding-inline:26px}
 .ti-profile,.ti-results,.ti-inline {margin-bottom:18px}
-.ti-profile {background:linear-gradient(112deg,#142a39,#101c2d 58%)}
+.ti-profile {background:linear-gradient(112deg,var(--above),var(--panel) 58%)}
 .ti-profile .ti-head {padding:23px}
 .ti-head .ip {font-size:21px;margin-top:8px;letter-spacing:.02em;word-break:break-word}
 .ti-signal {display:grid;place-items:center;flex:0 0 54px;height:54px;border-radius:16px;border:1px solid currentColor;box-shadow:0 0 30px #11e3cd0c}
@@ -37,7 +37,7 @@
 .ti-metrics strong {font:600 26px var(--mono)}
 .ti-metrics>div:first-child strong {color:var(--accent)}
 .ti-metrics>div:nth-child(2) strong {color:var(--warn)}
-.ti-conflict {padding:14px 22px;color:#ffd48f;background:#372b21;border-block:1px solid #694832;font-size:13px}
+.ti-conflict {padding:14px 22px;color:var(--warn);background:var(--above);border-block:1px solid var(--warn);font-size:13px}
 .ti-conflict p {margin-top:3px}
 .ti-note {flex-wrap:wrap;padding:10px 22px;color:var(--muted);font-size:12px}
 .ti-note .button {margin-left:auto;min-height:26px;padding-block:3px}

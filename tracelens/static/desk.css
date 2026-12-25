@@ -16,7 +16,7 @@
 .dk-basis,.dk-hint{padding:16px 22px}
 .dk-basis>div{display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-size:13px}
 .dk-basis>div+div{margin-top:9px}
-.dk-opinion{padding:13px 16px;border-left:3px solid var(--accent);background:#0e2b35;border-radius:0 8px 8px 0;overflow-wrap:anywhere}
+.dk-opinion{padding:13px 16px;border-left:3px solid var(--accent);background:var(--panel);border-radius:0 8px 8px 0;overflow-wrap:anywhere}
 .dk-kv~.dk-opinion{margin-top:14px}
 .dk-opinion b{color:var(--accent);font-size:13px}
 .dk-opinion p,.dk-audit p{margin:5px 0}
