@@ -1,37 +1,51 @@
 # TraceLens for TDP · 威胁透镜
 
-**把 TDP 网络事件、DNS 查询和终端进程放在同一条时间线上，追查谁访问了域名、何时发生外连、哪些证据仍需核实。**
+**从域名、IP 或文件指纹出发，用关系图谱追溯终端与进程，在统一时间线上核对证据，再按授权范围交换情报。**
 
 TraceLens 是面向 ThreatBook TDP 的独立调查工作台。可以先用内置合成案例演练，也可以连接自己的 TDP。查询、证据归并和自主调查都能在不接入大模型的情况下工作。
 
 > 本项目独立开发，未获得 ThreatBook 官方背书。ThreatBook 与 TDP 名称仅用于说明兼容目标。
 
-## 下载 v0.7.1
+## 下载 v0.7.2
 
 **桌面安装包已包含 Python 运行环境。** 安装后打开 TraceLens，工作台会在默认浏览器中启动。小窗口用于重新打开工作台或退出本地服务，使用时请保留该窗口。
 
 | 系统 | 安装步骤 | 下载 |
 | --- | --- | --- |
-| Windows x64 | 运行安装向导，从开始菜单打开 TraceLens | [下载 EXE](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.7.1/TraceLens-Windows-x64-v0.7.1-Setup.exe) |
-| macOS · Apple 芯片 | M 系列 Mac，打开 DMG 后将 TraceLens 拖入 Applications | [下载 DMG](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.7.1/TraceLens-macOS-arm64-v0.7.1.dmg) |
-| macOS · Intel | Intel Mac，打开 DMG 后将 TraceLens 拖入 Applications | [下载 DMG](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.7.1/TraceLens-macOS-x64-v0.7.1.dmg) |
+| Windows x64 | 运行安装向导，从开始菜单打开 TraceLens | [下载 EXE](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.7.2/TraceLens-Windows-x64-v0.7.2-Setup.exe) |
+| macOS · Apple 芯片 | M 系列 Mac，打开 DMG 后将 TraceLens 拖入 Applications | [下载 DMG](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.7.2/TraceLens-macOS-arm64-v0.7.2.dmg) |
+| macOS · Intel | Intel Mac，打开 DMG 后将 TraceLens 拖入 Applications | [下载 DMG](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.7.2/TraceLens-macOS-x64-v0.7.2.dmg) |
 
 在 Mac 的苹果菜单中打开“关于本机”，显示“芯片”时选择 Apple 芯片版，显示 Intel 处理器时选择 Intel 版。
 
 > **签名说明**　Windows 安装包未使用发行证书签名。macOS 应用采用临时签名，未经 Apple 公证。系统可能提示无法验证开发者或阻止启动。请按组织安全策略选择安装方式，如有需要可使用下面的 Local 源码包。
 
-[桌面构建源码](https://github.com/GuoyuanSen/tracelens-tdp/tree/v0.7.1/desktop) · [安装包构建工作流](https://github.com/GuoyuanSen/tracelens-tdp/actions/workflows/desktop.yml)
+[桌面构建源码](https://github.com/GuoyuanSen/tracelens-tdp/tree/v0.7.2/desktop) · [安装包构建工作流](https://github.com/GuoyuanSen/tracelens-tdp/actions/workflows/desktop.yml)
 
 ### 源码和私有部署
 
 | 版本 | 使用场景 | 运行要求 | 下载 |
 | --- | --- | --- | --- |
-| **Local 源码版** | 个人工作台、离线演练，免登录 | Python 3.9+，支持 macOS、Windows 和 Linux | [下载 Local ZIP](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.7.1/TraceLens-Local-v0.7.1.zip) |
-| **Team 私有部署版** | 可信内网小团队，按账号隔离配置和档案 | 管理员使用 Docker Compose 部署，成员通过 HTTPS 登录 | [下载 Team ZIP](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.7.1/TraceLens-Team-v0.7.1.zip) |
+| **Local 源码版** | 个人工作台、离线演练，免登录 | Python 3.9+，支持 macOS、Windows 和 Linux | [下载 Local ZIP](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.7.2/TraceLens-Local-v0.7.2.zip) |
+| **Team 私有部署版** | 可信内网小团队，按账号隔离配置和档案 | 管理员使用 Docker Compose 部署，成员通过 HTTPS 登录 | [下载 Team ZIP](https://github.com/GuoyuanSen/tracelens-tdp/releases/download/v0.7.2/TraceLens-Team-v0.7.2.zip) |
 
-[发布说明及 SHA-256 校验值](https://github.com/GuoyuanSen/tracelens-tdp/releases/tag/v0.7.1) · [本地版快速开始](#本地版快速开始) · [Team 部署指南](docs/deployment.md) · [演练手册](docs/demo-case.md)
+[发布说明及 SHA-256 校验值](https://github.com/GuoyuanSen/tracelens-tdp/releases/tag/v0.7.2) · [本地版快速开始](#本地版快速开始) · [Team 部署指南](docs/deployment.md) · [演练手册](docs/demo-case.md)
 
-从 [v0.7.0](https://github.com/GuoyuanSen/tracelens-tdp/releases/tag/v0.7.0) 升级时先停止旧实例并备份数据目录或 Team 卷，保留原目录和 Compose 项目名。现有连接保留为默认实例，已有 MCP 工具清单不会自动增加权限。Team 请同时更新应用、网关和 Compose 配置。
+从 [v0.7.1](https://github.com/GuoyuanSen/tracelens-tdp/releases/tag/v0.7.1) 升级时先停止旧实例并备份数据目录或 Team 卷，保留原目录和 Compose 项目名。现有连接保留为默认实例，已有 MCP 工具清单不会自动增加权限。Team 请同时更新应用、网关和 Compose 配置。
+
+## v0.7.2 · 关系图谱与情报交换
+
+![TraceLens 合成演练图谱，展示 FIN-042 的外连记录、LT-030 待核实的关联和证据引用](docs/graph-v0.7.2.png)
+
+**首次体验**　打开 **证据关联 → 进入合成演练 → 关系图谱**。点选 FIN-042 与 `preview.exe` 之间的连线，核对进程和外连证据。另一台终端 LT-030 只有相邻时间的 IP 线索，保留为待核实。切回时间线可对照拦截发生在什么时候。
+
+- **关系图谱** 可展开一跳或两跳，按来源和风险筛选，固定节点、查看路径、导出 PNG / SVG / JSON。图形库随应用分发，离线运行。
+- **Agent 与调查报告** 区分有记录支持和待核实的终端，附带文件、历史案例与证据路径。关联不能单独证明失陷。
+- **情报交换** 支持 STIX 2.1 常用对象和关系子集、导入预览、撤销与版本控制、TLP 限制和脱敏导出。进入情报交换可在演练中载入样本。
+- **TAXII 2.1** 从授权 API Root 读取集合，支持手动和定时增量同步。默认不订阅、不推送。Team 使用管理员允许列表。
+- **MCP** 新增 8 个只读工具。已有工作区请在权限页面按需勾选。自动调查和 MCP 不会发起 TAXII 请求。
+
+[图谱、STIX 支持范围与 TAXII 配置](docs/exchange.md) · [MCP 工具](docs/mcp.md#图谱与交换工具) · [Team 部署](docs/deployment.md#taxii-订阅)
 
 ## v0.7.1 · 证据关联
 
@@ -76,14 +90,14 @@ TraceLens 是面向 ThreatBook TDP 的独立调查工作台。可以先用内置
 
 ## MCP Server 与管理中心
 
-[完整接入手册](docs/mcp.md) · [34 个工具及参数](docs/mcp.md#可用工具) · [权限与数据边界](docs/mcp.md#数据权限与配额)
+[完整接入手册](docs/mcp.md) · [42 个工具及参数](docs/mcp.md#可用工具) · [权限与数据边界](docs/mcp.md#数据权限与配额)
 
 1. 打开 **MCP 管理 → 在线调试**。选择“每日简报”并运行演练，无需 TDP 凭据，调试档案与个人数据隔离。
-2. 准备接入客户端时启用 MCP。新工作区初始选择 31 个只读工具，另有 3 个会保存本地档案的调查工具，需要额外授权。
+2. 准备接入客户端时启用 MCP。新工作区初始选择 39 个只读工具，另有 3 个会保存本地档案的调查工具，需要额外授权。
 3. 为每个客户端创建单独的演练令牌。在 **接入配置** 复制 Codex 或 Claude 配置，按说明在客户端设置令牌。Local 使用 stdio，Team 使用 HTTPS Streamable HTTP 和独立的 Bearer 令牌。
 4. 从客户端查询安全态势、告警主机或历史复查。可以在 **调用审计** 查看执行情况，或在 **访问令牌** 撤销权限。
 
-已有工作区请在“工具与数据权限”中按需选择 新增的 10 个只读工具。真实数据访问默认关闭。启用前请确认客户端和模型的接收范围。真实 IP 和域名默认使用令牌专用代号。MCP 不提供 TDP 写入、自动处置、任意 SQL 或原始载荷下载。
+已有工作区请在“工具与数据权限”中按需选择新增的 8 个只读工具。真实数据访问默认关闭。启用前请确认客户端和模型的接收范围。真实 IP 和域名默认使用令牌专用代号。MCP 不提供 TDP 写入、自动处置、任意 SQL 或原始载荷下载。
 
 ![MCP 管理中心用隔离的合成数据调试每日简报](docs/mcp-v0.5.png)
 
@@ -154,7 +168,7 @@ TraceLens 是面向 ThreatBook TDP 的独立调查工作台。可以先用内置
 也可以从标签检出这次发布的完整源码。
 
 ```bash
-git clone --branch v0.7.1 --depth 1 https://github.com/GuoyuanSen/tracelens-tdp.git
+git clone --branch v0.7.2 --depth 1 https://github.com/GuoyuanSen/tracelens-tdp.git
 cd tracelens-tdp
 python3 run.py
 ```
@@ -259,7 +273,7 @@ python3 scripts/package.py
 
 从完整源码目录运行打包脚本可在 `dist/` 生成 Local 和 Team 两份 ZIP。脚本使用固定文件清单，排除账号、个人配置和运行数据。
 
-测试覆盖多实例隔离、导入和融合、缓存与出站控制、旧档案索引、身份冲突、失效与审核、MCP 权限与隔离、跨进程调查、定时复查、并发抢占、通知格式、每日简报、自主调查排序、预算、停止、档案隔离、签名、目标角色、归并边界、IP/域名查询、双向关联、数据覆盖、来源哈希、结构化 AI 输出、处置复查、历史档案兼容、并发存档、凭据隐藏与跨站防护。测试不连接真实 TDP 或模型服务。
+测试覆盖图谱路径、STIX 版本与撤销、TAXII 分页回滚、多实例隔离、导入和融合、缓存与出站控制、旧档案索引、身份冲突、失效与审核、MCP 权限与隔离、跨进程调查、定时复查、并发抢占、通知格式、每日简报、自主调查排序、预算、停止、档案隔离、签名、目标角色、归并边界、IP/域名查询、双向关联、数据覆盖、来源哈希、结构化 AI 输出、处置复查、历史档案兼容、并发存档、凭据隐藏与跨站防护。测试不连接真实 TDP 或模型服务。
 
 ```text
 tracelens/
@@ -268,12 +282,16 @@ tracelens/
   indicators.py      规范化、微步只读适配、去重和融合
   providers.py       VirusTotal、AbuseIPDB 与企业情报网关
   telemetry.py       DNS 和终端事件、时间线和证据索引
+  graph.py           有界图谱、证据路径和影响范围
+  exchange.py        本地交换索引、预览、共享限制和操作记录
+  stixio.py          STIX 2.1 常用对象子集
+  taxii.py           HTTPS 集合发现、只读分页与同步周期
   intelligence.py    本地情报、按平台存储的缓存与关联证据
   memory.py          人工研判、知识审核与历史关联
   memory_index.py    SQLite 快照、实体与全文检索索引
   mcp_protocol.py    stdio 和 Streamable HTTP
   mcp_gateway.py     访问令牌、预算、审计与隔离演练
-  mcp_tools.py       34 个工具的参数定义与脱敏输出
+  mcp_tools.py       42 个工具的参数定义与脱敏输出
   watch.py           定时复查、增量对照和每日简报
   notify.py          按任务订阅的统计通知
   agent.py           证据排序、多步查询与停止控制
@@ -290,6 +308,8 @@ tracelens/
 详细设计见 [架构与边界](docs/architecture.md)。
 
 ## 致谢
+
+图谱使用本地打包的 [Cytoscape.js 3.33.1](https://github.com/cytoscape/cytoscape.js/tree/v3.33.1)，附 [MIT 许可](docs/cytoscape-LICENSE.txt)。
 
 项目早期讨论受到 [NAXG/ThreatMCP](https://github.com/NAXG/ThreatMCP) 将安全能力开放给 AI 的思路启发。本项目独立实现 TDP 调查工作台，未复制其源代码。
 

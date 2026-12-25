@@ -108,7 +108,7 @@ function lookupPage(data,dashboard,result) {
   const local=data.items.find(x=>x.id==='local');
   return `<div class="page-heading"><div><h1>威胁情报中心</h1>
     <p class="subtitle">当前范围 · ${esc(scopeName(data.scope))}　默认仅查询本地情报、已保存的缓存和历史证据。</p></div>
-    <div class="actions"><a href="#sources" class="button">${icon('sources')} 数据源中心</a>${local.enabled?btn('import','导入情报'):''}</div></div>
+    <div class="actions"><a href="#exchange" class="button">情报交换</a><a href="#sources" class="button">${icon('sources')} 数据源中心</a>${local.enabled?btn('import','导入情报'):''}</div></div>
     <form class="ti-search panel" id="ti-search">${icon('search')}
       <input placeholder="输入 IP、完整域名或文件哈希" aria-label="查询指标" maxlength="254" required name="indicator" value="${esc(result?.indicator)}">
       <button type="submit" class="button primary">本地查询</button></form>
@@ -126,7 +126,7 @@ function recordTable(rows,result) {
   const active=new Set(result.active.map(r=>r.seq));
   return `<div class="table-wrap"><table><thead><tr><th>来源 / 原始来源</th><th>判定</th><th>可信度</th><th>原始统计 / 标签与引用</th><th>有效至</th></tr></thead>
     <tbody>${rows.map(r=>`<tr><td><strong>${esc(r.source)}</strong><small class="cell-secondary">${esc(r.origin)} · #${r.seq}</small></td>
-      <td>${tag(r.verdict)}<small class="cell-secondary">${!r.enabled?'已停用':active.has(r.seq)?'已计入':r.expires_at<=result.as_of?'已过期':'同源旧版'}</small></td>
+      <td>${tag(r.verdict)}<small class="cell-secondary">${r.superseded?'版本或有效期已变化':!r.enabled?'已停用':active.has(r.seq)?'已计入':r.expires_at<=result.as_of?'已过期':'同源旧版'}</small></td>
       <td>${r.confidence??'未提供'}</td><td>${esc(stats(r))}<small class="cell-secondary">${esc(r.evidence_refs.join(' · '))}</small></td>
       <td>${stamp(r.expires_at)}<small class="cell-secondary">${r.connector==='threatbook'?'查询':'最近发现'} ${stamp(r.last_seen)}</small></td></tr>`).join('')}</tbody>
   </table></div>`;
@@ -143,6 +143,7 @@ function details(r,data) {
       <div><div class="actions">${badge(r.indicator_type.toUpperCase())}${tag(r.verdict)}${badge(priority[r.priority],r.priority==='high'?'orange':'outline')}</div>
       <h2 class="ip">${esc(r.indicator)}</h2></div>
       <div class="actions">
+        <a class="button" href="#graph/${encodeURIComponent(r.indicator)}">关系图谱</a>
         <a class="button" href="#fusion/${encodeURIComponent(r.indicator)}">统一时间线</a>
         ${queryable&&!r.scope.startsWith('local:')?`<button class="button" data-action="agent-host" data-ip="${esc(r.indicator)}">${icon('agent')} 自主调查</button>
           ${btn('watch','加入值守')}`:''}

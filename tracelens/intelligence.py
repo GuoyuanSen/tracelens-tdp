@@ -6,6 +6,7 @@ import time
 import uuid
 from urllib.parse import urlsplit
 
+from .stixio import active
 from .connectors import LOCAL
 from .demo import DEMO_SOURCE
 from .indicators import DAY, fuse, local_record, normalize, parse_import, public_indicator
@@ -126,12 +127,17 @@ class Intelligence:
         with self.store.connect() as db:
             rows=db.execute("""SELECT seq,connector,captured,doc FROM intel_records
                                WHERE scope=? AND indicator=? ORDER BY seq DESC""",(scope,value)).fetchall()
+            current={(f,oid,sha) for f,oid,sha,doc in db.execute(
+                'SELECT s.feed,s.oid,s.sha,s.doc FROM stix_objects s JOIN stix_terms t USING(scope,feed,oid) '
+                'WHERE t.scope=? AND t.value=?',(scope,value)) if active(json.loads(doc),int(time.time()))}
         entries=[]
         for seq,key,captured,doc in rows:
             profile=profiles[key]
             row=json.loads(doc)
             row.update(seq=seq,connector=key,captured=captured,enabled=profile['enabled'],
                        priority=profile['prefs']['priority'])
+            if 'stix_key' in row and tuple(row['stix_key']) not in current:
+                row.update(enabled=False,superseded=True)
             if key in PROVIDERS:
                 row['expires_at']=min(row['expires_at'],captured+profile['prefs']['ttl'])
             entries.append(row)

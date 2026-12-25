@@ -93,6 +93,8 @@ class Plan:
                     'budget': limit, 'max_depth': depth, 'used': 0, 'use_ai': assisted,
                     'root': observation(case, snap, 0), 'steps': [], 'current': None,
                     'reason': '', 'pending': [], 'remaining': 0, 'beyond_depth': 0}
+        if telemetry:
+            self.run['impact'] = telemetry.app.graph.impact(case['source'],snap['analysis'])
         supported = {ref for claim in ai.get('claims', []) if claim['status'] == 'supported'
                      for ref in claim['support']} if assisted else set()
         self.discover(case, snap, 0, supported)

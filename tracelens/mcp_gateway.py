@@ -12,7 +12,7 @@ import time
 import uuid
 
 from .demo import DEMO_SOURCE
-from .mcp_tools import FUSION_TOOLS, TOOLS, WRITES, ToolCall, definitions
+from .mcp_tools import FUSION_TOOLS, GRAPH_TOOLS, TOOLS, WRITES, ToolCall, definitions
 from .tdp import AppError
 
 DEFAULTS = {'enabled': False, 'live': False, 'mask': True, 'hours': 24, 'rows': 20,
@@ -194,6 +194,8 @@ class Gateway:
                 sample.watch.exercise()
                 self._example = sample.memory.example(DEMO_SOURCE)
                 sample.telemetry.exercise()
+                from .exchange import EXAMPLE
+                sample.exchange.ingest(DEMO_SOURCE,EXAMPLE['objects'],True)
                 self._preview = sample
             return self._preview
 
@@ -208,6 +210,13 @@ class Gateway:
         args = body.get('arguments')
         if args is None:
             args = {}
+            if name in GRAPH_TOOLS and 'target' in GRAPH_TOOLS[name][1]:
+                args={'target':'c2-demo.example.com'}
+                if name=='find_evidence_path':
+                    args['destination']='203.0.113.40'
+                if name=='get_graph_evidence':
+                    graph=ToolCall(sample,DEFAULTS,{'id':'preview','source':DEMO_SOURCE}).run('get_entity_graph',args)
+                    args['edge_id']=graph['items'][0]['id']
             if name in FUSION_TOOLS:
                 args={'target':'c2-demo.example.com'}
             if name=='get_source_health':

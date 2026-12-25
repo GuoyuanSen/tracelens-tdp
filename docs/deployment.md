@@ -102,3 +102,15 @@ v0.7.1 默认关闭所有新增外部连接。OneDNS、OneSEC 与通用 EDR 文�
 | `TRACELENS_FEEDS` | 空 | 按需将 onedns、onesec、edr 或 enterprise 绑定到指定 TDP 与 HTTPS 网关 |
 
 根据[网关示例](fusion.md#可选网关)准备 `.env`，在原 Compose 项目下重建容器。使用者在数据源页配置自己的 API Key，管理员开关不会自动查询。请检查[第三方许可与出站范围](intelligence.md#第三方已有报告)。升级前备份原卷和配置，沿用原项目名称，升级后按需勾选新增的只读 MCP 工具。
+
+## TAXII 订阅
+
+Team 默认不允许 TAXII 出站请求。获得出站授权后，管理员在部署目录的 `.env` 设置精确的 HTTPS API Root 列表，再用原 Compose 项目重建服务。地址不含凭据和查询串。
+
+```sh
+TRACELENS_TAXII_ROOTS='["https://taxii.example.org/api/"]'
+```
+
+账号分别在 **情报交换 → 情报订阅** 填写自己的可选 Bearer 令牌并选择可读集合。按账号、当前 TDP 范围和 API Root 隔离。禁止在地址中携带密钥。移除允许列表中的地址后，对应订阅不再发出请求。停用时建议同时移除订阅。请保护数据卷与备份，令牌按工作区保存在 SQLite 中。
+
+仅需向获准的 HTTPS 服务器发出 GET 请求，无需开放额外入站端口。参阅[交换与订阅手册](exchange.md)。

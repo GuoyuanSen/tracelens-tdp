@@ -323,7 +323,7 @@ class Telemetry:
                 except AppError:
                     blocked = None
                 rows.append(dict(source='tdp',type='event',time=e['time'],name=e['name'],status=e['result'],
-                                 client_ip=e['src_ip'],dest_ip=e['dest_ip'],severity=e['severity'],blocked=blocked,
+                                 client_ip=e['src_ip'],dest_ip=e['dest_ip'],indicator=e['indicator'],severity=e['severity'],blocked=blocked,
                                  case_id=case['id'],snapshot_id=entry['id'],evidence=e['ref'],sha256=fingerprint,
                                  ref='tdp-'+fingerprint,link='exact'))
                 if len(rows)>=MAX_EVENTS:

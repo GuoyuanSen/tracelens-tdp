@@ -414,6 +414,7 @@ class Watch:
             while not self.shutdown.is_set():
                 try:
                     self.tick()
+                    self.app.exchange.taxii.tick()
                 except Exception:
                     # A temporary storage or configuration error must not kill the scheduler.
                     self.shutdown.wait(POLL)

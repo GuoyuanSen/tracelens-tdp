@@ -22,6 +22,19 @@ WINDOW = {'hours': {'type': 'integer', 'minimum': 1, 'maximum': 168, 'descriptio
 CASE = {'case_id': IDENT, 'snapshot_id': IDENT}
 TARGET = {'target': {'type': 'string', 'minLength': 1, 'maxLength': 253,
                      'description': '精确 IP、完整域名、受支持的文件哈希，或同一令牌先前返回的对象代号'}}
+GRAPH_ARGS = {**TARGET,**WINDOW,**LIMIT,'hops':{'type':'integer','minimum':1,'maximum':2}}
+GRAPH_TOOLS = {
+    'get_entity_graph':('读取本地关系图谱，节点和关联均使用当前令牌的代号',GRAPH_ARGS,['target']),
+    'get_graph_neighbors':('查看一跳相邻对象',GRAPH_ARGS,['target']),
+    'find_evidence_path':('查找证据支持的联系，不经过待核实边',
+                          {**GRAPH_ARGS,'destination':TARGET['target']},['target','destination']),
+    'get_affected_assets':('区分有依据和待核实的关联终端，不能据此判定失陷',GRAPH_ARGS,['target']),
+    'get_graph_evidence':('按图谱边代号核对证据引用',
+                          {**GRAPH_ARGS,'edge_id':{'type':'string','pattern':'^edge_[a-f0-9]{16}$'}},['target','edge_id']),
+    'get_stix_object':('精确匹配当前平台可见的 STIX 对象摘要',{**TARGET,**LIMIT},['target']),
+    'list_intel_collections':('列出本地订阅的集合代号，不连接远端',LIMIT,[]),
+    'get_intel_sync_status':('查看本地留存的同步状态和周期',LIMIT,[]),
+}
 FUSION_NAMES = {
     'search_dns_logs':'精确查询本地 DNS 记录和解析结果',
     'get_dns_blocks':'仅返回明确拦截的 DNS 请求',
@@ -47,6 +60,7 @@ INTEL_TOOLS = {
 TOOLS = {
     **INTEL_TOOLS,
     **FUSION_TOOLS,
+    **GRAPH_TOOLS,
     'search_similar_cases': ('查找可解释的相似历史快照，分数仅用于排序', {**CASE, **LIMIT}, ['case_id','snapshot_id']),
     'get_entity_memory': ('按 IP、域名或哈希查看历史活动和关联对象', {**TARGET, **LIMIT}, ['target']),
     'get_incident_history': ('查询对象涉及的有效人工确认事件', {**TARGET, **LIMIT}, ['target']),
@@ -355,9 +369,82 @@ class ToolCall:
         return {'items':[project(r) for r in rows[-self.limit:]],'time_from':start,'time_to':self.now,
                 'truncated':timeline['truncated'] or len(rows)>self.limit}
 
+    def _graph(self,name,args,scope,start):
+        from .stixio import active
+
+        def alias(kind,value):
+            secret=self.principal.get('digest',self.principal['id']).encode()
+            return kind+'_'+hmac.new(secret,value.encode(),hashlib.sha256).hexdigest()[:16]
+
+        def target(raw):
+            if re.fullmatch(r'(ip|domain)_[a-f0-9]{16}',raw):
+                return self.resolve(raw)[0]
+            return normalize(raw)[0]
+
+        if name in ('list_intel_collections','get_intel_sync_status'):
+            subs=self.app.exchange.taxii.public(scope)['subscriptions']
+            return self.paged([{'collection':alias('collection',r['id']),
+                                **(pick(r,'minutes') if name=='list_intel_collections' else
+                                   pick(r,'minutes','status','at','due'))} for r in subs])
+        value=target(args['target'])
+        if name=='get_stix_object':
+            self.app.sources.get('local')
+            with self.app.storage.connect() as db:
+                objs=self.app.exchange.objects(db,scope,value)
+            return self.paged([{'object':alias('stix',r['id']),'active':active(r,self.now),
+                               **pick(r,'type','verdict','confidence','tlp','revoked')}
+                               for _,r in objs if r['tlp'] not in ('RESTRICTED','RED')])
+        graph=self.app.graph.build(scope,value,start,self.now,args.get('hops',1))
+        edges=graph['edges']
+        nodes={n['id']:n for n in graph['nodes']}
+        def project(n):
+            item={'id':alias('node',n['id']),**pick(n,'kind','risk')}
+            if n['kind'] in ('ip','domain'):
+                item['target']=self.label(n['value'])
+            return item
+        def link(e):
+            return {**pick(e,'kind','provider','candidate','count','first','last'),
+                    'id':alias('edge',e['id']),'source':alias('node',e['source']),'target':alias('node',e['target'])}
+        def result(rows):
+            return {'items':rows[:self.limit],'truncated':graph['truncated'] or len(rows)>self.limit,
+                    'time_from':start,'time_to':self.now}
+        if name=='get_affected_assets':
+            return result([{'asset':alias('node',a['id']),'supported':a['confirmed'],
+                            'path':[alias('edge',v) for v in a['path']]} for a in graph['assets']])
+        if name=='get_graph_evidence':
+            e=next((e for e in edges if alias('edge',e['id'])==args['edge_id']),None)
+            if not e:
+                raise AppError('当前范围内无此关联。')
+            page=result([{'ref':alias('ref',r['ref']),**pick(r,'time','case_id','snapshot_id','evidence','blocked')}
+                         for r in e['refs']])
+            page['truncated'] |= len(page['items'])<e['count']
+            return {**page,'edge':link(e)}
+        if name=='find_evidence_path':
+            dest=target(args['destination'])
+            end=next((n['id'] for n in nodes.values() if n.get('value')==dest),None)
+            route=graph['paths'].get(end)
+            indexed={e['id']:e for e in edges}
+            return {**result([link(indexed[k]) for k in route or []]),'found':route is not None}
+        if name=='get_graph_neighbors':
+            neighbors={i for e in edges if graph['root'] in (e['source'],e['target'])
+                       for i in (e['source'],e['target']) if i!=graph['root']}
+            return result([project(n) for k,n in nodes.items() if k in neighbors])
+        chosen=[graph['root']]
+        selected=[]
+        for e in sorted(edges,key=lambda e:graph['root'] not in (e['source'],e['target'])):
+            more=[i for i in (e['source'],e['target']) if i not in chosen]
+            if len(chosen)+len(more)<=self.limit:
+                chosen.extend(more)
+                selected.append(link(e))
+        page=result(selected)
+        page['truncated'] |= len(chosen)<len(nodes)
+        return {**page,'root':alias('node',graph['root']),'nodes':[project(nodes[i]) for i in chosen]}
+
     def _invoke(self, name, args):
         start = self.now - args.get('hours', min(self.policy['hours'], 24))*3600
         source = self.principal['source']
+        if name in GRAPH_TOOLS:
+            return self._graph(name,args,source,start)
         if name in FUSION_TOOLS:
             return self._fusion(name,args,source,start)
         if name in INTEL_TOOLS:

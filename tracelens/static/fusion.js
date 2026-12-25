@@ -143,7 +143,8 @@ export function createFusionUI({state,api,setConfig,modal,closeModal,toast,route
       <div class="fx-metric"><b>${t.events.length}</b><small>关联记录</small></div>
       <div class="fx-metric"><b>${Object.keys(t.counts).length}</b><small>数据来源</small></div>
       <div class="fx-metric"><b>${t.events.filter(r=>r.link==='candidate').length}</b><small>待核实</small></div>
-      <div class="actions"><a class="button small" href="#intel/${encodeURIComponent(t.target)}">情报对比 ↗</a>
+      <div class="actions"><a class="button small primary" href="#graph/${encodeURIComponent(t.target)}/${t.time_from}/${t.time_to}">${icon('agent')} 关系图谱</a>
+        <a class="button small" href="#intel/${encodeURIComponent(t.target)}">情报对比 ↗</a>
         ${gateways.length?action('fetch','读取网关'):''}</div></section>
       ${t.truncated?'<div class="callout warning">结果受到数量限制，请缩短时间范围。进程树可能不完整。</div>':''}
       <div class="fx-layout"><section class="panel"><div class="panel-header"><h2>统一时间线 <small id="fx-size"></small></h2>

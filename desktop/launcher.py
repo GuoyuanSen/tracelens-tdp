@@ -57,6 +57,16 @@ def check_package(server, url):
                 if (timeline['counts'].get('onedns')!=3 or len(timeline['hosts'])!=2
                         or not any(e.get('parent') for e in timeline['events'])):
                     raise RuntimeError('Packaged DNS and endpoint correlation failed')
+                graph = request('/api/graph', {'scope':lookup['scope'], **target,
+                                'time_from':now-86400, 'time_to':int(time.time())})
+                if not graph['risk_edges'] or not any(a['confirmed'] for a in graph['assets']):
+                    raise RuntimeError('Packaged graph has no supported path')
+                params = {'scope':lookup['scope'],'values':[target['target'],'203.0.113.40'],'relations':True}
+                preview = request('/api/exchange/export',params)
+                bundle = request('/api/exchange/export',dict(params,confirm=True,preview=preview['preview']))
+                imported = request('/api/exchange/import',{'scope':lookup['scope'],'text':json.dumps(bundle)})
+                if imported['added']<3 or not imported['preview']:
+                    raise RuntimeError('Packaged STIX exchange failed')
                 if request('/api/memory/overview', {})['cases'] < 2:
                     raise RuntimeError('Packaged memory index failed')
                 if not history or not history[0]['after_action']:

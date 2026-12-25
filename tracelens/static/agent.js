@@ -164,6 +164,8 @@ export function agentPanel(source, snap, selected) {
   <div class="agent-layout agent-results">
     <section class="panel">
       <div class="panel-header"><h2>调查过程</h2><small>点击证据编号查看原始记录</small></div>
+      ${run.impact?`<div class="ti-inline"><strong>起点影响范围</strong> 有记录支持 ${run.impact.confirmed} 台 · 待核实 ${run.impact.possible} 台 · 关联文件 ${run.impact.files} 个 · 历史档案 ${run.impact.cases} 份
+        ${run.impact.truncated?badge('覆盖有限','orange'):''}<a href="#graph/${encodeURIComponent(run.root.target)}/${run.root.time_from}/${run.root.time_to}">查看关系图谱 ↗</a></div>`:''}
       <ol class="agent-track">${[run.root, ...run.steps].map(stepView).join('')}</ol>
     </section>
     <aside class="stack">

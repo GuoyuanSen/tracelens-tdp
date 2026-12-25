@@ -37,11 +37,13 @@ def check(command):
         app.telemetry.exercise()
         items.append({"id":6,"method":"tools/call","params":{"name":"get_process_tree",
                      "arguments":{"target":"c2-demo.example.com"}}})
+        items.append({'id':7,'method':'tools/call','params':{'name':'find_evidence_path',
+                     'arguments':{'target':'c2-demo.example.com','destination':'203.0.113.40'}}})
         data = ''.join(json.dumps({'jsonrpc':'2.0', **item}) + '\n' for item in items)
         result = subprocess.run([*command, '--mcp', '--data-dir', directory], input=data.encode(),
                                 stdout=subprocess.PIPE, env=env, timeout=45, check=True)
         replies = [json.loads(line) for line in result.stdout.splitlines()]
-        if [r['id'] for r in replies] != [1,2,3,4,5,6]:
+        if [r['id'] for r in replies] != [1,2,3,4,5,6,7]:
             raise RuntimeError('Unexpected JSON-RPC framing')
         if {t['name'] for t in replies[1]['result']['tools']} != set(TOOLS):
             raise RuntimeError('Incomplete MCP catalog')
@@ -51,6 +53,8 @@ def check(command):
             raise RuntimeError('Indicator lookup failed')
         if not any(r.get('parent') for r in replies[5]['result']['structuredContent']['items']):
             raise RuntimeError('Missing process lineage')
+        if not replies[6]['result']['structuredContent']['found']:
+            raise RuntimeError('Missing graph evidence')
         host = replies[2]['result']['structuredContent']
         if host['mode'] != 'demo' or not host['refs']:
             raise RuntimeError('Demo query failed')
