@@ -292,7 +292,7 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(r['results'][0]['failure_rate'],100)
 
     def test_masked_mcp_and_trends(self):
-        self.assertEqual(len(TOOLS),72)
+        self.assertEqual(len(TOOLS),80)
         self.assertEqual(len(EVALUATION_TOOLS),8)
         self.assertFalse(set(EVALUATION_TOOLS)&WRITES)
         r=self.run_case()

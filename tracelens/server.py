@@ -15,6 +15,7 @@ from .adviser import Adviser
 from .profiles import Profiles
 from .models import Models
 from .evaluation import Evaluation
+from .desk import Desk
 from .workflow import Workflows
 from .exchange import Exchange
 from .graph import Graph
@@ -52,6 +53,8 @@ FILES = {'/': ('index.html', 'text/html; charset=utf-8'),
          '/mcp.css': ('mcp.css', 'text/css; charset=utf-8'),
          '/watch.js': ('watch.js', 'text/javascript; charset=utf-8'),
          '/watch.css': ('watch.css', 'text/css; charset=utf-8'),
+         '/desk.js': ('desk.js','text/javascript; charset=utf-8'),
+         '/desk.css': ('desk.css','text/css; charset=utf-8'),
          '/playbooks.js': ('playbooks.js', 'text/javascript; charset=utf-8'),
          '/canvas.js': ('canvas.js', 'text/javascript; charset=utf-8'),
          '/playbooks.css': ('playbooks.css', 'text/css; charset=utf-8'),
@@ -73,7 +76,7 @@ RESPONSE_HEADERS = [
 
 
 class Application:
-    def __init__(self, storage, hooks=None, account=None, origin=None, allowed_tdps=(), cloud_allowed=False):
+    def __init__(self, storage, hooks=None, account=None, origin=None, allowed_tdps=(), cloud_allowed=False, team=None):
         self.storage = storage
         self.token = secrets.token_urlsafe(32)
         self.demo_anchor = int(time.time())
@@ -91,6 +94,7 @@ class Application:
         self.profiles = Profiles(self)
         self.adviser = Adviser(self)
         self.collab = Collaboration(self)
+        self.desk = Desk(self,account,team)
         self.workflows = Workflows(self)
         self.evaluation = Evaluation(self)
 
@@ -131,6 +135,8 @@ class Application:
                                           refs if refs is not None else relation['evidence'])
 
     def get(self, path):
+        if path=='/api/desk':
+            return self.desk.dashboard(self.intel.scope())
         if path=='/api/playbooks':
             return self.workflows.dashboard(self.intel.scope())
         if path=='/api/evaluation':
@@ -203,6 +209,8 @@ class Application:
         raise AppError('资源不存在。', 404)
 
     def post(self, path, body):
+        if path.startswith('/api/desk/'):
+            return self.desk.dispatch(path.split('/')[-1],body)
         if path.startswith('/api/playbooks/'):
             return self.workflows.dispatch(path.split('/')[-1],body)
         if path.startswith('/api/evaluation/'):

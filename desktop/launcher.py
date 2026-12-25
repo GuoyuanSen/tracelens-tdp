@@ -112,6 +112,22 @@ def check_package(server, url):
                     flow=request('/api/playbooks/run',dict(scope=catalog['scope'],run_id=flow['id']))
                 if flow['status']!='finished' or not any(step['branch']=='yes' for step in flow['outputs'].values()):
                     raise RuntimeError('Packaged playbook execution failed')
+                scope=catalog['scope']
+                book=request('/api/desk/example',dict(scope=scope))
+                flow=request('/api/playbooks/debug',dict(scope=scope,book=book,sample='timing',interactive=True))
+                for action in ('submit','approve',None):
+                    deadline=time.monotonic()+10
+                    while flow['status']=='running' and time.monotonic()<deadline:
+                        time.sleep(.05)
+                        flow=request('/api/playbooks/run',dict(scope=scope,run_id=flow['id']))
+                    if action is None:
+                        if flow['status']!='finished':
+                            raise RuntimeError('Human review did not resume')
+                        break
+                    task=next(j for j in request('/api/desk')['jobs'] if action in j['actions'])
+                    request('/api/desk/act',dict(scope=scope,id=task['id'],revision=task['rev'],action=action,
+                                                 note='Offline fixture',refs=['D001']))
+                    flow=request('/api/playbooks/run',dict(scope=scope,run_id=flow['id']))
                 if request('/api/memory/overview', {})['cases'] < 2:
                     raise RuntimeError('Packaged memory index failed')
                 if not history or not history[0]['after_action']:

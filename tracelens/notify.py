@@ -34,7 +34,9 @@ def deliver(channel, url, stats):
     """One bounded attempt. Failed delivery never replays the originating investigation."""
     try:
         checked_url(channel, url)
-        if stats['failed']:
+        if stats.get('desk'):
+            message = '协作任务状态已更新，请登录协作中心查看。'
+        elif stats['failed']:
             message = '值守复查失败，请在值守中心检查数据源和查询权限。'
         else:
             message = ('新增行为 %d 条，同类再现 %d 条，对端或指标变化 %d 条。' %
@@ -45,9 +47,9 @@ def deliver(channel, url, stats):
                 message += ' 关联指标出现 %d 项情报变化。' % stats['intelligence_updates']
             if stats['after_action']:
                 message += ' 处置后仍有同类记录，请复核。'
-        text = 'TraceLens · %s · %s' % (stats['task'], message)
+        text = 'TraceLens · %s · %s' % (stats.get('task','协作中心'), message)
         if channel == 'webhook':
-            payload = {'event': 'tracelens.watch', 'text': text, 'summary': stats}
+            payload = {'event': 'tracelens.review' if stats.get('desk') else 'tracelens.watch', 'text': text, 'summary': stats}
         elif channel == 'wecom':
             payload = {'msgtype': 'text', 'text': {'content': text}}
         else:

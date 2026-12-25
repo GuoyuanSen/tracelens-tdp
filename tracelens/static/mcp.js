@@ -1,6 +1,8 @@
 import {esc,stamp,badge,icon} from './ui.js';
 
 const labels={
+  list_my_tasks:'我的待办',list_review_queue:'待审批',list_issued_tasks:'我发起的任务',list_overdue_tasks:'超时任务',
+  get_approval_status:'审批状态',get_task_activity:'协作事件',get_task_stats:'协作统计',list_task_notices:'任务通知',
   list_playbooks:'剧本列表',get_playbook:'剧本结构',validate_playbook:'剧本校验',run_playbook:'启动剧本',
   get_playbook_status:'剧本进度',get_playbook_steps:'剧本步骤',get_playbook_report:'剧本报告',stop_playbook:'停止剧本',
   get_investigation_score:'调查质量',get_evaluation_details:'评分依据',get_replay_timeline:'回放时间线',
@@ -65,7 +67,7 @@ function connect(data,client) {
     <aside class="panel"><div class="panel-header"><h2>首次接入</h2>${icon('shield')}</div>
       <ol class="mcp-steps">
         <li>先在 <button data-action="mcp-tab" data-key="debug">在线调试</button> 中试跑合成案例，调试不会读取真实平台。</li>
-        <li>启用 MCP，在 <button data-action="mcp-tab" data-key="policy">权限设置</button> 选择工具和查询上限。新工作区默认选择 65 个只读工具。</li>
+        <li>启用 MCP，在 <button data-action="mcp-tab" data-key="policy">权限设置</button> 选择工具和查询上限。新工作区默认选择 73 个只读工具。</li>
         <li>创建客户端专用令牌，保存配置，在客户端刷新工具列表。</li>
       </ol>
       <div class="mcp-example">可以这样问<p>用 TraceLens 查看今天的值守简报，列出需要复核的对象和证据档案。</p></div>

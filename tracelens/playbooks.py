@@ -7,6 +7,7 @@ import uuid
 from collections import defaultdict
 from .models import string, number
 from .tdp import AppError
+from .desk import HUMAN, NODES, WORK, SIGN
 from .stixio import fingerprint
 
 SCHEMA='tracelens.playbook/1'
@@ -14,6 +15,7 @@ GROUPS={
     '触发':{'start':'调查起点'},
     '证据查询':{'network':'TDP 通信','dns':'OneDNS 查询','endpoint':'终端证据','intel':'情报匹配',
               'history':'历史案例','graph':'关系图谱','brief':'值守简报'},
+    '人工协作':NODES,
     'Agent':{'agent':'专业角色','team':'调查团队'},
     '逻辑控制':{'if':'条件判断','switch':'按判定分流','parallel':'并行分支','merge':'汇合',
               'filter':'筛选记录','foreach':'逐项分析','stop':'结束'},
@@ -32,6 +34,10 @@ PORTS={'if':{'yes':'是','no':'否','unknown':'证据不足'},
        'stop':{}}
 CONFIG={'if':{'test'},'filter':{'rule'},'agent':{'profile'},'ai':{'profile'},'team':{'team'},
         'foreach':{'limit','profile'},'network':{'refresh'}}
+CONFIG.update({kind:{'minutes','priority','user','unit'} for kind in WORK})
+CONFIG.update(approve={'minutes','priority','user','independent'},
+              cosign={'minutes','priority','reviewers','quorum','independent'},
+              escalate={'user'},notify={'user'})
 BOOK_TITLES=[
  ('outbound','异常外连调查','timing','核对解析、进程外连与拦截时序。'),
  ('endpoint','终端失陷研判','outbound','合并网络、终端和情报发现，区分可疑与已证实。'),
@@ -107,6 +113,19 @@ def template(key,title,sample,desc):
 TEMPLATES={args[0]:template(*args) for args in BOOK_TITLES}
 
 
+def example():
+    book=copy.deepcopy(TEMPLATES['outbound'])
+    book.update(name='外连核查与人工复核',description='核实设备归属，人工确认调查结论后生成报告。')
+    chain=[('escalate','逾期提醒负责人',{}),('assign','核实三条记录的设备归属',{'minutes':30,'priority':'high'}),
+           ('approve','复核外连时序与证据缺口',{'minutes':60}),('notify','报告生成提醒',{})]
+    book['edges']=[e for e in book['edges'] if e['source'] not in ('n12','n13')]
+    for i,(kind,title,cfg) in enumerate(chain):
+        book['nodes'].append(dict(id=kind,type=kind,label=title,x=120,y=150*i,config=cfg))
+    path=['n12','escalate','assign','approve','n13','notify','n14']
+    book['edges']+=[dict(source=a,target=b,port='next') for a,b in zip(path,path[1:])]
+    return book
+
+
 def shape(book):
     if (not isinstance(book,dict) or set(book)!={'schema','name','description','sample','budget','nodes','edges'}
             or book['schema']!=SCHEMA):
@@ -134,7 +153,23 @@ def shape(book):
         if not isinstance(cfg,dict) or set(cfg)-CONFIG.get(n['type'],set()):
             raise AppError('节点含有未授权参数。')
         for k,v in cfg.items():
-            if k=='limit':
+            if k=='minutes':
+                number(v,1,43200)
+            elif k=='quorum':
+                number(v,1,16)
+            elif k=='priority':
+                if v not in ('high','normal','low'):
+                    raise AppError('请选择有效的优先级。')
+            elif k=='reviewers':
+                if not isinstance(v,list) or len(v)>16 or any(not isinstance(u,str) or
+                        not re.fullmatch('[a-z][a-z0-9_-]{0,31}',u) for u in v) or len(set(v))!=len(v):
+                    raise AppError('请选择不同的审批人。')
+            elif k=='independent':
+                if type(v) is not bool:
+                    raise AppError('独立复核设置无效。')
+            elif k in ('user','unit'):
+                string(v,32,True)
+            elif k=='limit':
                 number(v,1,20)
             elif k=='refresh':
                 if type(v) is not bool:
@@ -182,6 +217,12 @@ def validate(book,catalog):
             issue('请连接全部出口，包含证据不足分支。' if kind in ('if','switch') else '请检查输出端口。')
         if kind!='parallel' and len(plugs)!=len(set(plugs)):
             issue('一个出口只能连一次，多路同时执行请使用并行节点。')
+        if kind in WORK and cfg.get('user') and cfg.get('unit'):
+            issue('请选择成员或分组其中一种。')
+        if kind=='cosign' and (len(cfg.get('reviewers',[]))<2 or cfg.get('quorum',1)>len(cfg.get('reviewers',[]))):
+            issue('请选择至少两名会签人，票数不得超过人数。')
+        if kind=='escalate' and any(nodes[e['target']]['type'] not in HUMAN for e in children[k]):
+            issue('请将超时升级直接连到一项人工任务。')
         if kind=='parallel' and len(children[k])<2:
             issue('并行节点至少需要两条分支。')
         if kind=='if' and cfg.get('test') not in CHECKS:
@@ -327,6 +368,7 @@ class Library:
             result=validate(book,self.app.profiles.catalog())
             if not result['valid']:
                 raise AppError(result['errors'][0])
+            self.app.desk.validate(book)
             bound=fingerprint(bindings(book,self.app))
         with self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -365,6 +407,7 @@ class Library:
         result=validate(item['book'],self.app.profiles.catalog())
         if not result['valid']:
             raise AppError(result['errors'][0],409)
+        self.app.desk.validate(item['book'])
         deps=bindings(item['book'],self.app)
         if item.get('binding',fingerprint(deps))!=fingerprint(deps):
             raise AppError('关联角色或团队版本已变化，请复核并重新发布。',409)

@@ -195,14 +195,18 @@ class Investigator:
             db.execute('''CREATE TABLE IF NOT EXISTS investigation_lease (
                 slot INTEGER PRIMARY KEY, run_id TEXT NOT NULL, expires INTEGER NOT NULL, cancelled INTEGER NOT NULL)''')
 
-    def _claim(self, run_id):
+    @staticmethod
+    def claim_in(db,run_id):
         now = int(time.time())
+        db.execute('DELETE FROM investigation_lease WHERE expires<=?', (now,))
+        if db.execute('SELECT 1 FROM investigation_lease').fetchone():
+            raise AppError('当前工作区已有自主调查正在执行。', 409)
+        db.execute('INSERT INTO investigation_lease VALUES (1,?,?,0)', (run_id, now + 180))
+
+    def _claim(self, run_id):
         with self.storage.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            db.execute('DELETE FROM investigation_lease WHERE expires<=?', (now,))
-            if db.execute('SELECT 1 FROM investigation_lease').fetchone():
-                raise AppError('当前工作区已有自主调查正在执行。', 409)
-            db.execute('INSERT INTO investigation_lease VALUES (1,?,?,0)', (run_id, now + 180))
+            self.claim_in(db,run_id)
 
     def _release(self, run_id):
         with self.storage.connect() as db:

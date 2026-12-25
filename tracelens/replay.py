@@ -5,7 +5,7 @@ import zlib
 from .quality import measure
 from .tdp import AppError
 
-EVENTS={'start':'锁定初始快照','retry':'重试失败任务','dispatch':'分配专业任务','collect':'合并角色发现',
+EVENTS={'waiting_human':'等待人工办理','human_result':'收到人工处理结果','start':'锁定初始快照','retry':'重试失败任务','dispatch':'分配专业任务','collect':'合并角色发现',
         'review':'开始交叉复核','reviewed':'复核与补证建议','queue':'选取直接关联对象','query':'追加只读查询',
         'result':'收到关联快照','failed_query':'追加查询失败','pause':'请求暂停','paused':'已暂停',
         'resume':'请求继续','resumed':'继续调查','stop':'请求停止','final':'结束调查',
@@ -39,6 +39,7 @@ def frame(run):
     out=select(run,'playbook','book_name','book_version','status','reason','used','budget','remaining','target','mode','time_from','time_to','gaps',
                'case_id','snapshot_id','conflicts','coverage','quality','reviews')
     if run.get('playbook'):
+        out['human_tasks']=run.get('human_tasks',{})
         out['branches']={k:v['branch'] for k,v in run['outputs'].items()}
     out['tasks']={k:select(t,'name','attempts','depends','status','summary','at') for k,t in run['tasks'].items()}
     out['findings']=[select(f,'role','code','text','status','support','against','next') for f in run['findings']]

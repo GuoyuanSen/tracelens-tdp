@@ -1,12 +1,13 @@
+import {humanFields} from './desk.js';
 import {esc,icon,stamp,badge} from './ui.js';
 import {createCanvas,canvasShell,glyph,layout} from './canvas.js';
 
 const $=id=>document.getElementById(id);
 const tabs={library:'我的剧本',templates:'模板库',runs:'执行中心',triggers:'自动触发'};
-const states={finished:'已完成',failed:'失败',skipped:'已跳过',running:'运行中',paused:'已暂停',pausing:'暂停中',
+const states={waiting_human:'待人工处理',finished:'已完成',failed:'失败',skipped:'已跳过',running:'运行中',paused:'已暂停',pausing:'暂停中',
   stopped:'已停止',stopping:'停止中',interrupted:'已中断',waiting:'等待中',awaiting:'待确认'};
 const source={web:'手动执行',mcp:'MCP',debug:'案例试跑',timer:'定时执行',watch:'值守触发'};
-const active=r=>['running','paused','pausing','stopping'].includes(r.status);
+const active=r=>['running','paused','pausing','stopping','waiting_human'].includes(r.status);
 const status=s=>badge(states[s]||s,({finished:'green',failed:'red',running:'blue',paused:'orange',awaiting:'orange'})[s]||'outline');
 const btn=(name,title,id='',cls='small')=>`<button type="button" class="button ${cls}" data-action="pb-${name}" data-id="${esc(id)}">${title}</button>`;
 const options=(choices,value)=>Object.entries(choices).map(([k,v])=>`<option value="${esc(k)}" ${String(value)===k?'selected':''}>${esc(v)}</option>`).join('');
@@ -85,6 +86,7 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
       const task=run.tasks[key],output=run.outputs[key];
       $('pb-side').innerHTML=`<div class="panel-header"><h2>${esc(node.label)}</h2>${status(task.status)}</div>
         <div class="pb-form"><small>${esc(task.summary)}</small><small>执行 ${task.attempts} 次 · ${esc(task.at?stamp(task.at):'未执行')}</small>
+        ${run.human_tasks?.[key]||output?.detail?.decision?`<a class="button small primary" href="#desk/task/${run.human_tasks?.[key]||output.detail.decision.id}">协作任务 ↗</a>`:''}
         ${output?`<p>输入 ${output.inputs} 路 · 引用 ${output.count} 条</p><div class="actions">
         ${output.refs.map(k=>btn('evidence',esc(k),k,'small co-cite')).join('')}</div>
         ${Object.keys(output.detail).length?code(output.detail):''}`:''}
@@ -100,7 +102,7 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
     const outgoing=meta.ports[type];
     const incoming=book.edges.filter(e=>e.target===key);
     const names=Object.fromEntries(book.nodes.map(n=>[n.id,n.label]));
-    const extra=type==='if'?pick('test','判断条件',meta.checks,cfg.test):
+    const extra=Object.hasOwn(meta.groups['人工协作'],type)?humanFields(meta.desk,type,cfg):type==='if'?pick('test','判断条件',meta.checks,cfg.test):
       type==='filter'?pick('rule','保留以下记录',meta.filters,cfg.rule):
       type==='network'?`<label class="check"><input name="refresh" type="checkbox" ${cfg.refresh?'checked':''}>运行时刷新当前对象</label>
         <small>默认读取快照。刷新前须确认，试跑不出站。</small>`:
@@ -123,7 +125,15 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
       if(!f.name)return;
       canvas.change(()=>{
         if(f.name==='label')node.label=f.value;
-        else node.config[f.name]=f.type==='checkbox'?f.checked:f.type==='number'?Number(f.value):f.value;
+        else if(f.name==='recipient'){
+          delete node.config.unit;delete node.config.user;
+          if(f.value)node.config[f.value.startsWith('g:')?'unit':'user']=f.value.slice(2);
+        }else if(f.name==='reviewers'){
+          node.config.reviewers=Array.from($('pb-side').querySelectorAll('[name=reviewers]:checked'),c=>c.value);
+          if(node.config.quorum>node.config.reviewers.length)delete node.config.quorum;
+        }else if(f.name==='quorum'){
+          if(!f.value)delete node.config.quorum;else node.config.quorum=Number(f.value);
+        }else node.config[f.name]=f.type==='checkbox'?f.checked:f.type==='number'?Number(f.value):f.value;
       });
     };
   }
@@ -137,7 +147,7 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
     $('main').innerHTML=`<div class="pb-header"><div class="actions"><a href="#playbooks" class="button small">← 剧本中心</a>
       <input id="pb-title" maxlength="64" value="${esc(book.name)}" aria-label="剧本名称"><small id="pb-dirty">${doc.id?'草稿 r'+doc.revision:'未保存草稿'}</small></div>
       <div class="actions">${btn('undo','撤销') }${btn('redo','重做') }${btn('settings','设置') }${btn('export','导出')}
-      ${doc.history.length?btn('history','历史',doc.id):''}${btn('validate','校验') }${btn('save','保存草稿') }${btn('debug','试运行') }${btn('publish','发布','','primary')}</div></div>
+      ${doc.history.length?btn('history','历史',doc.id):''}${btn('validate','校验') }${btn('save','保存草稿') }${btn('debug','试运行') }${btn('interactive','人工演练') }${btn('publish','发布','','primary')}</div></div>
       <div class="pb-editor">${palette(meta)}<section class="panel pb-middle">${canvasShell(true)}</section>
       <aside id="pb-side" class="panel"></aside></div>
       <section class="panel pb-bottom"><div class="actions"><b>调试</b>
@@ -165,6 +175,7 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
          `${canRetry?btn('retry','从失败节点重试'):''}<a class="button small" href="#evaluation/replay/${r.id}">任务回放</a>
          <a class="button small" href="#evaluation/review/${r.id}">评估详情</a>`}
         ${btn('report','导出报告','','primary')}</div></div>
+      ${r.status==='waiting_human'?`<div class="callout warning actions">进度已保存，工作区可运行其他调查。${Object.entries(r.human_tasks).map(([k,key])=>`<a class="button small primary" href="#desk/task/${key}">${esc(r.tasks[k].name)} ↗</a>`).join('')}</div>`:''}
       <div class="panel pb-stats"><strong class="ip">${esc(r.target)}</strong><span>${source[r.trigger]}</span>
       <span>已完成 <b>${Object.values(r.tasks).filter(t=>t.status==='finished').length} / ${r.book.nodes.length}</b></span>
       <span>引用 <b>${Object.keys(r.evidence).length}</b></span><span>平台刷新 <b>${r.used} / ${r.budget}</b></span>
@@ -197,7 +208,7 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
       const r=await send('run',{run_id:key});
       if(version!==state.routeVersion)return;
       showRun(r);
-      if(active(r))timer=setTimeout(()=>refresh(key,version),800);
+      if(active(r))timer=setTimeout(()=>refresh(key,version),r.status==='waiting_human'?4000:800);
     }catch(e){
       if(!run)throw e;
       if(version===state.routeVersion){toast(e.message,true);timer=setTimeout(()=>refresh(key,version),3000)}
@@ -213,6 +224,12 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
       const item=await read(id);
       if(version===state.routeVersion)edit(item,page==='copy');return;
     }
+    if(page==='review'){
+      const sample=await api('/api/desk/example',{scope:meta.scope});
+      if(version!==state.routeVersion)return;
+      layout(sample);
+      edit({id:null,revision:0,version:0,history:[],book:sample});return;
+    }
     if(page==='new'){
       edit({id:null,revision:0,version:0,history:[],book:{schema:'tracelens.playbook/1',name:'新建调查剧本',description:'',
        sample:'timing',budget:2,nodes:[{id:'start',type:'start',label:'调查起点',x:400,y:100,config:{}},
@@ -222,7 +239,7 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
     const tab=Object.hasOwn(tabs,page)?page:meta.books.some(b=>!b.builtin)?'library':'templates';
     $('main').innerHTML=`<div class="page-heading"><div><h1>剧本中心</h1>
       <p class="subtitle">${esc(meta.scope.startsWith('demo:')?'合成演练':meta.scope.startsWith('local:')?'本机离线库':meta.scope)} · 以证据条件驱动调查，按版本留存结果</p></div>
-      <div class="actions">${btn('import','导入 JSON','','')}<a href="#playbooks/new" class="button primary">＋ 新建剧本</a></div></div>
+      <div class="actions"><a href="#playbooks/review" class="button">人工复核模板</a>${btn('import','导入 JSON','','')}<a href="#playbooks/new" class="button primary">＋ 新建剧本</a></div></div>
       <div class="tabs mg-tabs">${Object.entries(tabs).map(([k,label])=>`<a class="tab ${tab===k?'active':''}" href="#playbooks/${k}">${label}</a>`).join('')}</div>
       ${caseArg?`<div class="callout actions">已选择调查快照，选择一个已发布剧本。${btn('case-start','选择剧本','','primary')}</div>`:''}
       ${tab==='runs'?historyRows(data.runs):tab==='triggers'?triggers(data):cards(data,tab==='templates')}`;
@@ -251,7 +268,7 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
       <div data-source-pane="watch">${pick('task','启用中的值守任务',Object.fromEntries(meta.watch.filter(w=>w.state==='active').map(w=>[w.id,w.target])))}</div>
       <div data-source-pane="manual">${textField('ip','调查对象','','placeholder="IP 或完整域名"')}
        ${pick('hours','查询范围',{1:'最近 1 小时',24:'最近 24 小时',72:'最近 3 天'},24)}</div>
-      <label class="check" id="pb-consent"><input type="checkbox" name="consent">确认已授权该平台、对象及时间范围内的只读查询和本次触发设置</label>
+      <label class="check" id="pb-consent"><input type="checkbox" name="consent">确认该平台、对象和时段的只读查询、配置的成员共享及本次触发设置</label>
       ${submitButton(bind?'保存触发器':'开始执行')}</form>`);
     const form=$('pb-launch');
     const fields=form.elements;
@@ -269,7 +286,7 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
       fields.consent.checked=false;
       if(b?.sample)fields.sample.value=b.sample;
       $('pb-consent').hidden=kind==='sample';
-      $('pb-version').textContent=b?`v${b.version} · ${kind==='sample'?'仅读取冻结案例，不出站':demo?'合成演练':meta.scope} · ${kind==='manual'?'将先查询起始对象并保存快照。':''}${b.refresh&&kind!=='sample'?'包含 TDP 刷新，运行时将再次查询起点。':''}${bind?'固定发布版本，不会调用模型。':''}`:'请先启用剧本。';
+      $('pb-version').textContent=b?`v${b.version} · ${kind==='sample'?'冻结案例，模拟人工节点，不发待办':demo?'合成演练':meta.scope} · ${kind==='manual'?'将先查询起始对象并保存快照。':''}${b.refresh&&kind!=='sample'?'包含 TDP 刷新，运行时将再次查询起点。':''}${bind?'固定发布版本，不会调用模型。':''}`:'请先启用剧本。';
       if(['snapshot','timer'].includes(kind))snapshot().catch(e=>toast(e.message,true));
     };
     form.oninput=e=>{if(e.target!==fields.consent)fields.consent.checked=false};
@@ -332,7 +349,7 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
     if(action==='publish'||action==='save'){
       if(action==='publish'){
         await check();
-        if(!confirm('确认发布当前定义为不可变版本？首次发布会启用此剧本，自动触发需要另行绑定。'))return;
+        if(!confirm('确认发布当前定义为不可变版本？首次发布会启用此剧本。人工节点会向指定成员共享节点名称、证据摘要和意见，自动触发需要另行绑定。'))return;
       }
       const submitted=JSON.stringify(book);
       const result=await send(action,{book,id:doc.id,revision:doc.revision});
@@ -345,6 +362,15 @@ export function createPlaybookUI({state,api,modal,closeModal,toast,route}){
       if(action==='publish'){go('playbooks/library');return}
       doc={...doc,...result};history.replaceState(null,'','#playbooks/edit/'+result.id);
       $('pb-dirty').textContent='已保存 r'+result.revision;toast('已保存草稿');return;
+    }
+    if(action==='interactive'){
+      await check();
+      if(!book.nodes.some(n=>['assign','supply','approve','cosign'].includes(n.type)))throw new Error('请先添加人工任务节点。');
+      if(!confirm('仅限合成样本。将按当前配置创建真实的演练待办，共享节点名称、证据摘要和任务意见，保留未保存的编辑页。继续？'))return;
+      const r=await send('debug',{book,sample:$('pb-sample').value,interactive:true});
+      if(version!==state.routeVersion)return;
+      $('pb-message').innerHTML=`已启动人工演练 · <a target="_blank" rel="noopener" href="#playbooks/run/${r.id}">查看执行 ↗</a> · <a target="_blank" rel="noopener" href="#desk">办理待办 ↗</a>`;
+      return;
     }
     if(action==='debug'||action==='until'){
       await check();

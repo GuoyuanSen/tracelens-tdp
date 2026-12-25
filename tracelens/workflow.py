@@ -7,6 +7,8 @@ import time
 import uuid
 
 from . import replay
+from .desk import ACTIONS,HUMAN,NODES
+from .handoffs import Handoffs
 from .agent import snapshot_for
 from .adviser import project
 from .analysts import Evidence, STATES
@@ -82,6 +84,11 @@ def markdown(run):
         if f['next']:
             lines.append('  - '+markdown_text(f['next']))
     for output in run['outputs'].values():
+        if output['detail'].get('decision'):
+            lines+=['','## 人工协作 · '+output['detail']['decision']['id'][:8],'']
+            for e in output['detail']['history']:
+                lines.append('- %s · %s · %s · %s %s'%(time.strftime('%Y-%m-%d %H:%M',time.localtime(e['at'])),
+                             markdown_text(e['actor']),ACTIONS[e['action']],markdown_text(e['note']),', '.join(e['refs'])))
         for todo in output['detail'].get('todo',[]):
             lines.append('- 补证 · '+markdown_text(todo))
     for key,adv in run['advice'].items():
@@ -93,7 +100,7 @@ def markdown(run):
     return '\n'.join(lines)+'\n'+quality_report(run.get('quality'))
 
 
-class Workflows:
+class Workflows(Handoffs):
     def __init__(self,app):
         self.app=app
         self.store=app.storage
@@ -131,7 +138,7 @@ class Workflows:
                       for row in db.execute('SELECT id,book,version,kind,period,due,task,enabled,last FROM playbook_triggers WHERE scope=?',(scope,))]
             tasks=[dict(zip(('id','target','state'),r)) for r in db.execute(
                 "SELECT id,target,state FROM watch_tasks WHERE source=? AND state!='ended'",(scope,))]
-        return dict(scope=scope,books=self.library.list(scope),runs=self.recent(scope),groups=GROUPS,
+        return dict(scope=scope,desk=self.app.desk.info(),books=self.library.list(scope),runs=self.recent(scope),groups=GROUPS,
                     checks=CHECKS,filters=FILTERS,ports={k:ports(k) for k in LABELS},triggers=triggers,watch=tasks,
                     cases=self.app.evaluation.cases(scope),archives=self.store.list(scope),
                     roles={k:p['name'] for k,p in catalog['roles'].items() if p['enabled'] and k not in ('commander','reviewer')},
@@ -149,14 +156,21 @@ class Workflows:
             item,plan,deps=self.library.published(scope,body.get('id'),body.get('version'))
             book=item['book']
         dry=draft or 'sample' in body
+        interactive=body.get('interactive') is True
+        if trigger=='mcp' and any(n['type'] in NODES for n in book['nodes']):
+            raise AppError('含协作节点的剧本需从工作台发起。',403)
+        if not dry or interactive:
+            self.app.desk.validate(book)
         if not dry and body.get('until'):
             raise AppError('仅案例试跑可以指定局部终点。')
         policies={d['team']['policy'] for d in deps.values() if 'team' in d}
         policy='local' if 'local' in policies else 'internal' if 'internal' in policies else 'normal'
-        context={'dry':dry,'trigger':'debug' if dry else trigger,'policy':policy}
+        context={'scope':scope,'dry':dry,'trigger':'debug' if dry else trigger,'policy':policy}
         if dry:
             gold=self.app.evaluation.case(scope,body.get('sample',book['sample']))
-            context.update(gold=gold,trigger='debug',end=0)
+            if interactive and gold['source']!='synthetic':
+                raise AppError('协作演练只支持合成案例。')
+            context.update(gold=gold,trigger='debug',end=0,interactive=interactive)
             target,start,end=gold['title'],0,0
         else:
             cid,sid=body.get('case_id'),body.get('snapshot_id')
@@ -216,10 +230,18 @@ class Workflows:
     def _commit(self,r,cache,phase,final=False):
         summary(r)
         r['remaining']=sum(t['status'] in ('waiting','running','awaiting') for t in r['tasks'].values())
-        with self.store.connect() as db:
-            db.execute('BEGIN IMMEDIATE')
+        notify=[n for n in r['book']['nodes'] if n['type']=='notify' and n['id'] in r['outputs'] and not r['dry']]
+        with (self.app.desk.connect(True) if notify else self.store.connect()) as db:
+            if not notify:
+                db.execute('BEGIN IMMEDIATE')
             doc,cmd=db.execute('SELECT doc,command FROM collaborations WHERE id=?',(r['id'],)).fetchone()
             prior=json.loads(doc)
+            for n in notify:
+                if n['id'] not in prior['outputs'] and cmd!='stop':
+                    target=self.app.desk.resolve(n['config'].get('user'))
+                    people=self.app.desk.directory(db)
+                    if target in people and (target==self.app.desk.actor or self.app.desk.lead(people,self.app.desk.actor)):
+                        self.app.desk.event(db,cache['context']['scope'],None,'notify',recipients=[target])
             if final:
                 if cmd=='stop':
                     r.update(status='stopped',reason='已停止，保留已完成节点。')
@@ -284,6 +306,7 @@ class Workflows:
         else:
             case=self.store.get(r['case_id'])
             snap=snapshot_for(case,r['snapshot_id'])
+            cache['input_signature']=fingerprint(snap['analysis'])
             data=Evidence(self.app,scope,r)
             data.collect(case,snap)
             data.enrich()
@@ -417,6 +440,7 @@ class Workflows:
             for layer in cache['levels']:
                 check()
                 active={}
+                gates=[]
                 for k in layer:
                     t=r['tasks'][k]
                     if k not in wanted or t['status'] in ('finished','skipped'):
@@ -426,7 +450,15 @@ class Workflows:
                     if inputs[k] and not live:
                         task_state(r,k,'skipped','未选中此路径')
                         continue
-                    active[k]=live
+                    if nodes[k]['type'] in HUMAN and (not r['dry'] or cache['context'].get('interactive')):
+                        gates.append((nodes[k],live))
+                    else:
+                        active[k]=live
+                if gates:
+                    while not self.park(scope,r,cache,gates):
+                        check()
+                    return
+                for k,live in active.items():
                     task_state(r,k,'running','已接收 %d 路输入'%len(live))
                 if not active:
                     self._commit(r,cache,'collect')
@@ -491,16 +523,17 @@ class Workflows:
             if key:
                 task_state(r,key,'failed',r['reason'])
         finally:
-            r['current']=None
-            r['ended_at']=int(time.time())
-            for t in r['tasks'].values():
-                if r['status']=='stopped' and t['status'] in ('waiting','running','awaiting'):
-                    t.update(status='skipped',summary='已停止派发')
-            try:
-                self._commit(r,cache,'final',True)
-            except Exception:
-                self.app.agent._release(r['id'])
-                raise
+            if r['status']!='waiting_human':
+                r['current']=None
+                r['ended_at']=int(time.time())
+                for t in r['tasks'].values():
+                    if r['status']=='stopped' and t['status'] in ('waiting','running','awaiting'):
+                        t.update(status='skipped',summary='已停止派发')
+                try:
+                    self._commit(r,cache,'final',True)
+                except Exception:
+                    self.app.agent._release(r['id'])
+                    raise
 
     def bind(self,scope,body):
         if body.get('consent') is not True or body.get('kind') not in ('timer','watch'):
@@ -558,6 +591,10 @@ class Workflows:
             raise AppError('触发器已停用或更新。',409)
 
     def tick(self):
+        if self.app.watch.allowed():
+            current=self.app.intel.scope()
+            self.app.desk.housekeeping(current)
+            self.pump(current)
         scope=self.app.watch.source()
         now=int(time.time())
         if not scope or not self.app.watch.allowed() or (scope!=DEMO_SOURCE and self.app.sources.offline()):
@@ -640,7 +677,14 @@ class Workflows:
         if action=='read':
             return self.library.read(scope,body.get('id'),body.get('version'))
         if action=='validate':
-            return validate(body.get('book'),self.app.profiles.catalog())
+            plan=validate(body.get('book'),self.app.profiles.catalog())
+            if plan['valid']:
+                try:
+                    self.app.desk.validate(body['book'])
+                except AppError as exc:
+                    plan['valid']=False
+                    plan['errors'].append(str(exc))
+            return plan
         if action in ('save','publish'):
             return self.library.write(scope,body,action=='publish')
         if action=='enable':
@@ -651,7 +695,12 @@ class Workflows:
             return self.get(scope,body.get('run_id'))
         if action in ('pause','resume','stop'):
             key=body.get('run_id')
-            self.get(scope,key)
+            if self.get(scope,key)['status']=='waiting_human':
+                if action!='stop':
+                    raise AppError('等待人工处理的任务必须在协作中心办理。',409)
+                if not self.resolve_gate(scope,key,'发起人已停止剧本。'):
+                    raise AppError('任务状态已变化，请刷新。',409)
+                return self.get(scope,key)
             result=self.app.collab.control(scope,key,action)
             self.wake.set()
             return result

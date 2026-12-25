@@ -1,6 +1,6 @@
 import {esc,icon} from './ui.js';
 
-export const symbols={start:'arrow',network:'globe',dns:'sources',endpoint:'monitor',intel:'intel',history:'memory',
+export const symbols={assign:'management',supply:'cases',approve:'shield',cosign:'collab',escalate:'clock',notify:'watch',start:'arrow',network:'globe',dns:'sources',endpoint:'monitor',intel:'intel',history:'memory',
  graph:'agent',agent:'agent',team:'collab',parallel:'management',merge:'fusion',if:'settings',switch:'management',
  filter:'search',foreach:'refresh',stop:'stop',report:'cases',score:'evaluation',gaps:'search',ai:'intel',
  archive:'cases',knowledge:'memory',stix:'exchange',impact:'shield',brief:'watch',extract:'search',review:'shield',
@@ -151,7 +151,8 @@ export function createCanvas(book,meta,edit,select,changed,toast,run=null){
   }
   function insert(kind,cx,cy,src){
     if(!edit||!Object.hasOwn(titles,kind))return;
-    const config={if:{test:'before_block'},filter:{rule:'high'},agent:{profile:'network'},ai:{profile:'reviewer'},
+    const config={assign:{minutes:60},supply:{minutes:60},approve:{minutes:60,independent:false},
+      cosign:{minutes:60,reviewers:[],independent:true},if:{test:'before_block'},filter:{rule:'high'},agent:{profile:'network'},ai:{profile:'reviewer'},
       team:{team:'standard'},foreach:{profile:'intel',limit:5},network:{refresh:false}};
     const n=src?clone(src):{type:kind,label:titles[kind],config:config[kind]||{}};
     n.id=id();n.x=Math.round(cx??(root.clientWidth/2-x)/zoom);n.y=Math.round(cy??(root.clientHeight/2-y)/zoom);

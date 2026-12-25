@@ -6,7 +6,7 @@ const kinds={team:'团队',role:'角色',model:'模型',prompt:'提示词'};
 const modes={playbook:'剧本',quick:'快速',standard:'标准',deep:'深度'};
 const rating={supported:'证据支持',suspicious:'可疑迹象',insufficient:'证据不足',conflicted:'证据冲突'};
 const tones={conflicted:'orange',suspicious:'orange',supported:'green',insufficient:'outline'};
-const states={running:'执行中',waiting:'等待',awaiting:'补证中',failed:'失败',skipped:'跳过',finished:'完成',partial:'部分完成',stopped:'已停止',interrupted:'中断',paused:'已暂停'};
+const states={waiting_human:'待人工处理',running:'执行中',waiting:'等待',awaiting:'补证中',failed:'失败',skipped:'跳过',finished:'完成',partial:'部分完成',stopped:'已停止',interrupted:'中断',paused:'已暂停'};
 const votes={adopt:'采纳',correct:'需修正',reject:'不采纳',false_positive:'误报'};
 const sources={tdp:'TDP',onedns:'OneDNS',onesec:'OneSEC',edr:'EDR',intel:'情报',memory:'历史',knowledge:'知识'};
 const val=(x,suffix='')=>x==null?'—':esc(x)+suffix;

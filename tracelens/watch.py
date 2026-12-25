@@ -417,6 +417,7 @@ class Watch:
                     self.tick()
                     self.app.workflows.tick()
                     self.app.exchange.taxii.tick()
+                    self.app.desk.deliver_one(self.app.intel.scope())
                 except Exception:
                     # A temporary storage or configuration error must not kill the scheduler.
                     self.shutdown.wait(POLL)

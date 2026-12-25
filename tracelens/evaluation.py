@@ -70,7 +70,7 @@ class Evaluation:
         return item
 
     def evaluate(self,scope,run):
-        if run['status'] in ('running','paused','pausing','stopping'):
+        if run['status'] in ('running','paused','pausing','stopping','waiting_human'):
             raise AppError('本轮尚未结束。',409)
         sig=identity(run)
         with self.store.connect() as db:
@@ -135,7 +135,7 @@ class Evaluation:
                 current=self.app.collab.get(scope,r['id'],db)
                 r['legacy']=not db.execute('SELECT 1 FROM replay_events WHERE scope=? AND run=? LIMIT 1',
                                            (scope,r['id'])).fetchone()
-                if current['status'] not in ('running','paused','pausing','stopping'):
+                if current['status'] not in ('running','paused','pausing','stopping','waiting_human'):
                     q=self.evaluate(scope,current)
                     r.update(select(q,'basis','score','weight'))
         comparisons=self.compare.recent(scope)

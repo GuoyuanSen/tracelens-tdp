@@ -3,6 +3,7 @@ from collections import defaultdict
 from .analysts import ANALYSTS, finding, gap, review
 from .indicators import normalize
 from .playbooks import CHECKS, ports
+from .desk import HUMAN
 from .profiles import role_rows, run_role, team_rows, review_role
 from .quality import measure
 from .tdp import AppError
@@ -22,7 +23,9 @@ def collect_inputs(inputs):
             if fact not in facts:
                 facts.append(fact)
     mask=None if not filters or None in filters else sorted({k for keys in filters for k in keys})
-    return dict(refs=list(refs),indicators=list(items),facts=facts,filter=mask)
+    history={h['id']:h for packet in inputs for h in packet.get('human',[])}
+    return dict(refs=list(refs),indicators=list(items),facts=facts,filter=mask,human=list(history.values()),
+                backup=inputs[0].get('backup') if len(inputs)==1 else None)
 
 
 def values(row):
@@ -138,6 +141,16 @@ def dispatch(app,scope,node,inputs,records,bindings,flags,context):
 
     if kind=='start':
         reason='锁定输入与执行版本'
+    elif kind in HUMAN:
+        if not context['dry']:
+            raise AppError('人工节点不能自动通过。')
+        reason='离线模拟继续路径，未形成真实审批'
+        result={'simulated':True}
+    elif kind=='escalate':
+        packet['backup']=cfg.get('user')
+        reason='逾期后通知负责人，禁止自动放行'
+    elif kind=='notify':
+        reason='已写入站内提醒' if not context['dry'] else '试跑不发送外部通知'
     elif kind in PROVIDERS:
         rows={k:r for k,r in pool.items() if r['provider'] in PROVIDERS[kind]}
         if kind=='network' and context.get('fresh'):

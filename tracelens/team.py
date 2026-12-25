@@ -17,7 +17,7 @@ from .tdp import AppError, validate_url
 
 
 class Team:
-    def __init__(self, root, origin, tdp_url='', ai_url='', hooks=None, roster=None, allowed_tdps=(), cloud_allowed=False):
+    def __init__(self, root, origin, tdp_url='', ai_url='', hooks=None, roster=None, allowed_tdps=(), cloud_allowed=False, review_admins=()):
         self.root = Path(root)
         self.origin = validate_url(origin, origin_only=True)
         self.host = urlsplit(self.origin).netloc
@@ -32,6 +32,7 @@ class Team:
             for channel, url in channels.items():
                 checked_url(channel, url)
         self.roster = Path(roster) if roster else None
+        self.review_admins={name.strip() for name in review_admins if name.strip()}
         self.stop_event = threading.Event()
         self.apps = {}
         self.lock = threading.Lock()
@@ -48,7 +49,7 @@ class Team:
             if account not in self.apps:
                 app = Application(Storage(self.root / account, managed=self.managed),
                                   hooks=self.hooks.get(account, {}), account=account, origin=self.origin,
-                                  allowed_tdps=self.allowed_tdps,cloud_allowed=self.cloud_allowed)
+                                  allowed_tdps=self.allowed_tdps,cloud_allowed=self.cloud_allowed,team=self)
                 if self.roster:
                     app.watch.allowed = lambda: account in self.accounts()
                     app.watch.start()
@@ -141,6 +142,7 @@ if __name__ == '__main__':
     port = int(os.environ.get('TEAM_PORT', '8443'))
     base = 'https://' + os.environ.get('TEAM_HOST', 'localhost') + ('' if port == 443 else ':' + str(port))
     team = Team('/data/accounts', base, os.environ.get('TEAM_TDP_URL', ''), os.environ.get('TEAM_AI_URL', ''),
+                review_admins=os.environ.get('TEAM_REVIEW_ADMINS','').split(','),
                 hooks=json.loads(os.environ.get('TEAM_WATCH_HOOKS') or '{}'), roster='/roster/active',
                 allowed_tdps=json.loads(os.environ.get('TEAM_TDP_URLS') or '[]'),
                 cloud_allowed=os.environ.get('TEAM_THREATBOOK_ENABLED') == '1')

@@ -70,6 +70,16 @@ MANAGEMENT_TOOLS={
 }
 RUN = {'run_id':IDENT}
 PLAY = {'playbook_id':PROFILE_ID,'version':{'type':'integer','minimum':1,'maximum':1000000}}
+DESK_TOOLS={
+    'list_my_tasks':('当前账号可以办理的协作待办',LIMIT,[]),
+    'list_review_queue':('当前账号可以审批的任务',LIMIT,[]),
+    'list_issued_tasks':('当前账号发起的协作任务',LIMIT,[]),
+    'list_overdue_tasks':('可见的已超时任务',LIMIT,[]),
+    'get_approval_status':('查询可见任务的票数与状态，可按任务编号筛选',{**LIMIT,'task_id':IDENT},[]),
+    'get_task_activity':('查看协作事件类型与时间，可按任务编号筛选',{**LIMIT,'task_id':IDENT},[]),
+    'get_task_stats':('当前授权范围内的协作统计',{},[]),
+    'list_task_notices':('读取通知类型、时间和已读状态，不改变已读状态',LIMIT,[]),
+}
 PLAYBOOK_TOOLS={
     'list_playbooks':('列出已发布的剧本代号、版本和启用状态',LIMIT,[]),
     'get_playbook':('查看已发布流程的节点类型和结构摘要',{**PLAY,**LIMIT},['playbook_id']),
@@ -141,6 +151,7 @@ TOOLS = {
     **MANAGEMENT_TOOLS,
     **EVALUATION_TOOLS,
     **PLAYBOOK_TOOLS,
+    **DESK_TOOLS,
 }
 
 
@@ -623,7 +634,8 @@ class ToolCall:
                 result=validate(book,self.app.profiles.catalog())
                 try:
                     library.published(scope,key,version)
-                    runnable=True
+                    from .desk import NODES
+                    runnable=not any(n['type'] in NODES or n['config'].get('refresh') for n in book['nodes'])
                 except AppError:
                     runnable=False
                 return dict(valid=result['valid'],errors=len(result['errors']),runnable=runnable,version=version)
@@ -657,9 +669,35 @@ class ToolCall:
                     **self.paged([pick(f,'code','status','support','against') for f in run['findings']])}
         return common
 
+    def _desk(self,name,args,scope):
+        from .desk import stats
+        desk=self.app.desk
+        data=desk.dashboard(scope)
+        tasks=data['jobs']
+        if 'task_id' in args:
+            tasks=[j for j in tasks if j['id']==args['task_id']]
+            if not tasks:
+                raise AppError('任务不可用。',404)
+        if name=='get_task_stats':
+            return stats(tasks)
+        if name=='get_task_activity':
+            keys={j['id'] for j in tasks}
+            return self.paged([pick(e,'job','action','at','round') for e in data['events'] if e['job'] in keys])
+        if name=='list_task_notices':
+            return self.paged([pick(n,'job','at','action','seen') for n in data['notices']])
+        filters={'list_my_tasks':lambda j: any(x in j['actions'] for x in ('take','submit','revise','approve')),
+                 'list_review_queue':lambda j:'approve' in j['actions'],
+                 'list_issued_tasks':lambda j:j['owner']==desk.actor,
+                 'list_overdue_tasks':lambda j:j['status']=='overdue',
+                 'get_approval_status':lambda j:True}
+        return self.paged([dict(pick(j,'id','kind','status','priority','due','round','quorum','trial'),
+                           votes=len(j['votes'])) for j in tasks if filters[name](j)])
+
     def _invoke(self, name, args):
         start = self.now - args.get('hours', min(self.policy['hours'], 24))*3600
         source = self.principal['source']
+        if name in DESK_TOOLS:
+            return self._desk(name,args,source)
         if name in PLAYBOOK_TOOLS:
             return self._playbook(name,args,source)
         if name in EVALUATION_TOOLS:
