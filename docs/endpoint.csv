@@ -1,0 +1,6 @@
+time,type,device_id,hostname,client_ip,process,pid,ppid,domain,dest_ip,name,severity,status
+2025-06-01T07:58:40+08:00,process,WS-042,FIN-042,192.0.2.10,explorer.exe,820,,,,,,
+2025-06-01T07:59:42+08:00,process,WS-042,FIN-042,192.0.2.10,preview.exe,4112,820,,,,,
+2025-06-01T08:00:06+08:00,network,WS-042,FIN-042,192.0.2.10,preview.exe,4112,,c2-demo.example.com,203.0.113.40,,,
+2025-06-01T08:00:14+08:00,alert,WS-042,FIN-042,192.0.2.10,preview.exe,4112,,,,异常外连,high,
+2025-06-01T08:01:35+08:00,action,WS-042,FIN-042,192.0.2.10,,,,,,人工复核,,已登记

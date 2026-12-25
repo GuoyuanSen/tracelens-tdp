@@ -1,0 +1,4 @@
+time,client_ip,domain,answers,blocked,event_id
+2025-06-01T08:00:00+08:00,192.0.2.10,c2-demo.example.com,203.0.113.40,false,dns-001
+2025-06-01T08:00:40+08:00,192.0.2.10,c2-demo.example.com,,true,dns-002
+2025-06-01T08:00:47+08:00,192.0.2.30,c2-demo.example.com,,true,dns-003

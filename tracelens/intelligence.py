@@ -6,9 +6,10 @@ import time
 import uuid
 from urllib.parse import urlsplit
 
-from .connectors import CLOUD, LOCAL
+from .connectors import LOCAL
 from .demo import DEMO_SOURCE
-from .indicators import DAY, fuse, local_record, normalize, parse_import, public_indicator, threatbook
+from .indicators import DAY, fuse, local_record, normalize, parse_import, public_indicator
+from .providers import ABUSE, ENTERPRISE, PROVIDERS, lookup as provider_lookup
 from .investigation import analyze, markdown_text
 from .tdp import AppError
 
@@ -131,7 +132,7 @@ class Intelligence:
             row=json.loads(doc)
             row.update(seq=seq,connector=key,captured=captured,enabled=profile['enabled'],
                        priority=profile['prefs']['priority'])
-            if key==CLOUD:
+            if key in PROVIDERS:
                 row['expires_at']=min(row['expires_at'],captured+profile['prefs']['ttl'])
             entries.append(row)
         return entries
@@ -139,7 +140,10 @@ class Intelligence:
     def eligible(self,scope,value,kind,profiles):
         if scope==DEMO_SOURCE or not public_indicator(value,kind):
             return False
-        return all(not p['url'] or urlsplit(p['url']).hostname!=value for p in profiles.values())
+        private_hosts = {urlsplit(url).hostname for url in
+                         [p['url'] for p in profiles.values() if p['url']] +
+                         [f['url'] for f in self.sources.feeds.values()]}
+        return value not in private_hosts
 
     def lookup(self,scope,value,details=True,profiles=None):
         value,kind=normalize(value)
@@ -198,7 +202,14 @@ class Intelligence:
             if item['kind']=='tdp' and (not isinstance(body.get('destinations'),dict) or
                                         body['destinations'].get(item['id'])!=item['url']):
                 raise AppError('TDP 地址已变化，请重新确认。',409)
-            if item['id']==LOCAL or (item['id']==CLOUD and not self.eligible(scope,value,kind,profiles)):
+            if item['kind'] not in ('tdp',*PROVIDERS):
+                raise AppError('请选择情报查询来源。')
+            if item['id']==ABUSE and kind!='ip':
+                raise AppError('AbuseIPDB 仅支持公网 IP。')
+            if item['id']==ENTERPRISE and (not isinstance(body.get('destinations'),dict) or
+                    body['destinations'].get(ENTERPRISE)!=item['destination']):
+                raise AppError('企业网关已变化，请重新确认。',409)
+            if item['id'] in PROVIDERS and not self.eligible(scope,value,kind,profiles):
                 raise AppError('该指标仅能在本地或受信任的 TDP 中查询。',403)
             if item['kind']=='tdp' and kind not in ('ip','domain'):
                 raise AppError('TDP 只支持 IP 和完整域名。')
@@ -211,18 +222,18 @@ class Intelligence:
             now=int(time.time())
             entry={'id':item['id'],'name':item['name']}
             try:
-                if item['id']==CLOUD:
+                if item['id'] in PROVIDERS:
                     with self._cloud_lock:
                         rows=self._records(scope,value,self.sources.profiles())
-                        cached=any(r['connector']==CLOUD and r['enabled'] and r['expires_at']>now for r in rows)
+                        cached=any(r['connector']==item['id'] and r['enabled'] and r['expires_at']>now for r in rows)
                         if cached and body.get('refresh') is not True:
                             entry['status']='cached'
                         else:
                             def fetch(timeout):
-                                return threatbook(value,kind,item['auth']['apikey'],timeout,now,item['prefs']['ttl'])
+                                return provider_lookup(item,value,kind,timeout,now)
                             record=self.sources.execute(item,'reputation',fetch)
                             with self.store.connect() as db:
-                                self._write(db,scope,CLOUD,record,now)
+                                self._write(db,scope,item['id'],record,now)
                             entry['status']='ok'
                 else:
                     client=self.sources.client(item)

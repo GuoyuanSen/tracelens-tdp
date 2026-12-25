@@ -11,6 +11,7 @@ from .demo import DEMO_SOURCE, DemoClient
 from .evidence import canonical_target
 from .investigation import analyze
 from .indicators import normalize
+from .providers import FEEDS, PROVIDERS
 from .tdp import AppError, TDPClient
 from .watch import day_key
 
@@ -20,11 +21,24 @@ LIMIT = {'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50, 'description'
 WINDOW = {'hours': {'type': 'integer', 'minimum': 1, 'maximum': 168, 'description': '最近几小时，默认不超过 24 小时'}}
 CASE = {'case_id': IDENT, 'snapshot_id': IDENT}
 TARGET = {'target': {'type': 'string', 'minLength': 1, 'maxLength': 253,
-                     'description': '精确 IP、完整域名，或同一令牌先前返回的对象代号'}}
+                     'description': '精确 IP、完整域名、受支持的文件哈希，或同一令牌先前返回的对象代号'}}
+FUSION_NAMES = {
+    'search_dns_logs':'精确查询本地 DNS 记录和解析结果',
+    'get_dns_blocks':'仅返回明确拦截的 DNS 请求',
+    'get_domain_hosts':'按域名汇总直接查询的客户端与拦截数',
+    'get_endpoint_info':'终端资产与登录记录摘要',
+    'get_endpoint_alerts':'读取终端告警摘要',
+    'get_process_tree':'按相同设备上唯一的先前 PID 关联父子进程',
+    'get_file_evidence':'查询终端文件和指纹证据',
+    'get_endpoint_actions':'只读查询已记录的处置历史',
+    'get_unified_timeline':'关联本地 TDP、DNS、终端、情报与值守证据',
+}
+FUSION_TOOLS = {name:(desc,{**TARGET,**LIMIT,**WINDOW},['target']) for name,desc in FUSION_NAMES.items()}
+FUSION_TOOLS['compare_intelligence'] = ('对比已缓存的各来源判定和原生统计',{**TARGET,**LIMIT},['target'])
 INTEL_TOOLS = {
     'list_data_sources': ('列出当前来源可用的数据源类型，不返回地址或凭据', LIMIT, []),
     'get_source_health': ('读取最近的连接状态，不发出测试请求',
-        {'source_id':{'type':'string','enum':['tdp','local','threatbook']}},['source_id']),
+        {'source_id':{'type':'string','enum':['tdp','local',*PROVIDERS,*FEEDS]}},['source_id']),
     'lookup_indicator': ('在当前平台的本地库和缓存中精确查询 IP、域名或哈希', {**TARGET,**LIMIT},['target']),
     'get_intelligence_history': ('查看指标历史判定与有效期', {**TARGET,**LIMIT},['target']),
     'get_intelligence_conflicts': ('查看来源冲突、独立来源计数及历史研判提示', TARGET,['target']),
@@ -32,6 +46,7 @@ INTEL_TOOLS = {
 }
 TOOLS = {
     **INTEL_TOOLS,
+    **FUSION_TOOLS,
     'search_similar_cases': ('查找可解释的相似历史快照，分数仅用于排序', {**CASE, **LIMIT}, ['case_id','snapshot_id']),
     'get_entity_memory': ('按 IP、域名或哈希查看历史活动和关联对象', {**TARGET, **LIMIT}, ['target']),
     'get_incident_history': ('查询对象涉及的有效人工确认事件', {**TARGET, **LIMIT}, ['target']),
@@ -279,9 +294,72 @@ class ToolCall:
             result['truncated']=True
         return {**common,**result}
 
+    def _fusion(self,name,args,source,start):
+        target = args['target']
+        if re.fullmatch(r'(ip|domain)_[a-f0-9]{16}',target):
+            target = self.resolve(target)[0]
+        value,kind = normalize(target)
+        if name=='compare_intelligence':
+            info = self.app.intel.lookup(source,value)
+            items = []
+            for row in info['active']:
+                item = pick(row,'seq','connector','verdict','confidence','last_seen','expires_at')
+                item['native'] = pick(row.get('native',{}),'malicious','suspicious','undetected','harmless',
+                                      'abuse_score','reports','days')
+                items.append(item)
+            return {**self.paged(items),**pick(info,'verdict','priority','conflicts','expired','duplicates')}
+        if name=='get_domain_hosts' and kind!='domain':
+            raise AppError('需要完整域名。')
+        timeline = self.app.telemetry.timeline(source,value,start,self.now,full=name=='get_unified_timeline')
+        by_type = {'get_endpoint_info':('asset','login'),'get_endpoint_alerts':('alert',),
+                   'get_process_tree':('process',),'get_endpoint_actions':('action',)}
+        def include(row):
+            if name in by_type:
+                return row['type'] in by_type[name]
+            if name in ('search_dns_logs','get_dns_blocks'):
+                return row['type']=='dns' and row['link']=='exact' and (
+                    name=='search_dns_logs' or row['blocked'] is True)
+            if name=='get_file_evidence':
+                return row['type']=='file' or bool(row.get('hash'))
+            return True
+
+        def alias(prefix,raw):
+            key = self.principal.get('digest',self.principal['id']).encode()
+            return prefix+'_'+hmac.new(key,(prefix+':'+raw).encode(),hashlib.sha256).hexdigest()[:16]
+
+        def project(row):
+            result = pick(row,'source','ref','type','time','offset','link','via','shared','blocked','parent',
+                          'parent_ambiguous','first','last','count','blocks','case_id','snapshot_id','evidence')
+            for key in ('client_ip','dest_ip','domain'):
+                if row.get(key):
+                    result[key] = self.label(row[key])
+            if 'answers' in row:
+                result['answers'] = [self.label(v) for v in row['answers'][:8]]
+                result['answer_count'] = len(row['answers'])
+            if row.get('status') in ('success','failed','pending','blocked','allowed','成功','失败','已登记'):
+                result['status'] = row['status']
+            if row.get('os'):
+                result['os_family'] = next((v for v in ('windows','linux','macos','android','ios')
+                                            if row['os'].lower().startswith(v)),'other')
+            if row.get('device_id'):
+                result['device'] = alias('device',row.get('source','onedns')+':'+row['device_id'])
+            if row.get('hash'):
+                result['file'] = alias('file',row['hash'])
+            if row.get('process'):
+                result['process'] = alias('process',row['process'])
+            if row.get('severity') in ('critical','high','medium','low',0,1,2,3,4):
+                result['severity'] = row['severity']
+            return result
+
+        rows = timeline['hosts'] if name=='get_domain_hosts' else [r for r in timeline['events'] if include(r)]
+        return {'items':[project(r) for r in rows[-self.limit:]],'time_from':start,'time_to':self.now,
+                'truncated':timeline['truncated'] or len(rows)>self.limit}
+
     def _invoke(self, name, args):
         start = self.now - args.get('hours', min(self.policy['hours'], 24))*3600
         source = self.principal['source']
+        if name in FUSION_TOOLS:
+            return self._fusion(name,args,source,start)
         if name in INTEL_TOOLS:
             return self._intel(name,args,source)
         if name in ('search_similar_cases','get_entity_memory','get_incident_history',

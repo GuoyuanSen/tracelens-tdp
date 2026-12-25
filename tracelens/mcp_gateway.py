@@ -12,7 +12,7 @@ import time
 import uuid
 
 from .demo import DEMO_SOURCE
-from .mcp_tools import TOOLS, WRITES, ToolCall, definitions
+from .mcp_tools import FUSION_TOOLS, TOOLS, WRITES, ToolCall, definitions
 from .tdp import AppError
 
 DEFAULTS = {'enabled': False, 'live': False, 'mask': True, 'hours': 24, 'rows': 20,
@@ -193,7 +193,7 @@ class Gateway:
                 sample.post('/api/mode', {'mode':'demo'})
                 sample.watch.exercise()
                 self._example = sample.memory.example(DEMO_SOURCE)
-                sample.intel.exercise()
+                sample.telemetry.exercise()
                 self._preview = sample
             return self._preview
 
@@ -208,6 +208,8 @@ class Gateway:
         args = body.get('arguments')
         if args is None:
             args = {}
+            if name in FUSION_TOOLS:
+                args={'target':'c2-demo.example.com'}
             if name=='get_source_health':
                 args={'source_id':'local'}
             if name in ('lookup_indicator','get_intelligence_history','get_intelligence_conflicts','get_indicator_relations'):

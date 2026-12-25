@@ -61,9 +61,12 @@ def request_json(url, body, headers=None, timeout=30, form=False):
     try:
         context = ssl.create_default_context(cafile=os.environ.get('TRACELENS_CA_FILE') or None)
         opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=context))
-        data = urllib.parse.urlencode(body).encode() if form else json.dumps(body, ensure_ascii=False).encode()
-        mime = 'application/x-www-form-urlencoded' if form else 'application/json'
-        req = urllib.request.Request(url, data=data, headers={'Content-Type':mime, **(headers or {})}, method='POST')
+        if body is None:
+            req = urllib.request.Request(url, headers=headers or {}, method='GET')
+        else:
+            data = urllib.parse.urlencode(body).encode() if form else json.dumps(body, ensure_ascii=False).encode()
+            mime = 'application/x-www-form-urlencoded' if form else 'application/json'
+            req = urllib.request.Request(url, data=data, headers={'Content-Type':mime, **(headers or {})}, method='POST')
         with opener.open(req, timeout=timeout) as response:
             raw = response.read(8 * 1024 * 1024 + 1)
             if len(raw) > 8 * 1024 * 1024:

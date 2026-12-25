@@ -61,6 +61,7 @@ def observation(case, snap, depth):
     if not analysis['evidence']:
         findings = ['本次未返回可用证据。']
     return {'target': case['ip'], 'case_id': case['id'], 'snapshot_id': snap['id'], 'depth': depth,
+            'time_from': analysis['time_from'], 'time_to': analysis['time_to'],
             'events': summary['events'], 'groups': summary['groups'], 'partial': coverage['partial'],
             'attention': bool(summary['remote'] or summary['success']),
             'finding': ''.join(findings) or '当前记录不足以确认主机失陷。',
@@ -69,7 +70,8 @@ def observation(case, snap, depth):
 
 class Plan:
     """An adaptive frontier. Candidate evidence always belongs to one specific parent snapshot."""
-    def __init__(self, case, snap, options, memory=None, intel=None):
+    def __init__(self, case, snap, options, memory=None, intel=None, telemetry=None):
+        self.telemetry = telemetry
         self.intel = intel
         self.memory = memory
         limit = options.get('budget', 4)
@@ -101,6 +103,9 @@ class Plan:
         events = {e['ref']: e for e in analysis['evidence']}
         signals = self.memory.recall(case['source'],analysis,snap['id'])['signals'] if self.memory else []
         history_refs = {ref for match in signals for ref in match['refs']}
+        observations = self.telemetry.hints(case['source'],analysis) if self.telemetry else {}
+        if depth==0 and observations.get(analysis['ip']):
+            self.run['root']['observations'] = observations[analysis['ip']]
         matches_by_target = {}
         if self.intel:
             local = self.intel.context(case['source'],analysis)
@@ -132,7 +137,9 @@ class Plan:
                     'refs': refs, 'ai_priority': boosted}
             task['memory_matches'] = [s['snapshot_id'] for s in signals if set(refs).intersection(s['refs'])]
             task['intelligence'] = matches_by_target.get(target)
+            task['observations'] = observations.get(target, [])
             rank = (not bool(history_refs.intersection(refs)), not bool(task['intelligence']),
+                    not bool(task['observations']),
                     not boosted, matches[0][0], depth)
             if not previous or rank < previous['rank']:
                 self.queue[target] = {'task': task, 'rank': rank, 'origins': origins}
@@ -173,7 +180,8 @@ class Plan:
 
 class Investigator:
     """One local worker at a time. A stop request never starts another query."""
-    def __init__(self, storage, pivot, memory=None, intel=None):
+    def __init__(self, storage, pivot, memory=None, intel=None, telemetry=None):
+        self.telemetry = telemetry
         self.intel = intel
         self.memory = memory
         self.storage = storage
@@ -207,7 +215,7 @@ class Investigator:
         if set(body) - {'snapshot_id', 'budget', 'max_depth', 'use_ai'}:
             raise AppError('不支持自定义查询对象或参数。')
         snap = snapshot_for(case, body.get('snapshot_id'))
-        plan = Plan(case, snap, body, self.memory, self.intel)
+        plan = Plan(case, snap, body, self.memory, self.intel, self.telemetry)
         run = plan.run
         with self.lock:
             if self.active_id:

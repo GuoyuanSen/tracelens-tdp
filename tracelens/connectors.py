@@ -1,11 +1,13 @@
 """Per-workspace TDP profiles and bounded, auditable outbound calls."""
 import json
+import os
 import re
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
 from .tdp import AppError, TDPClient, validate_url
+from .providers import ABUSE, ENTERPRISE, FEEDS, HOSTS, PROVIDERS, VT
 
 DEFAULT = 'primary'
 CLOUD = 'threatbook'
@@ -42,6 +44,21 @@ class Sources:
         self.allowed = {endpoint(x) for x in allowed}
         self.managed = storage.managed is not None
         self.cloud_allowed = not self.managed or cloud_allowed
+        self.permitted = {CLOUD:self.cloud_allowed,
+                          VT:not self.managed or os.getenv('TEAM_VIRUSTOTAL_ENABLED')=='1',
+                          ABUSE:not self.managed or os.getenv('TEAM_ABUSEIPDB_ENABLED')=='1'}
+        self.feeds = {}
+        try:
+            config = json.loads(os.getenv('TRACELENS_FEEDS') or '{}')
+            for key,item in config.items():
+                if key not in (*FEEDS,ENTERPRISE):
+                    raise ValueError()
+                url = validate_url(item['url'])
+                if re.search(r'[\s\\]',url) or not url.isascii():
+                    raise ValueError()
+                self.feeds[key] = {'url':url,'scope':endpoint(item['tdp'])}
+        except (AttributeError,ValueError,KeyError,TypeError,AppError):
+            raise AppError('请检查管理员设置的 TRACELENS_FEEDS 地址映射。') from None
         with storage.connect() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS connector (
@@ -65,22 +82,30 @@ class Sources:
         primary = self.storage.base_config()
         base = primary.get('tdp_url','').rstrip('/')
         for key,name,url,enabled,prefs,auth in db.execute('SELECT * FROM connector ORDER BY rowid'):
-            if key not in (DEFAULT, CLOUD, LOCAL) and self.managed and url not in self.allowed:
+            if key not in (DEFAULT, LOCAL, *PROVIDERS, *FEEDS) and self.managed and url not in self.allowed:
                 enabled = False
-            if key==CLOUD and not self.cloud_allowed:
+            if not self.permitted.get(key, True):
                 enabled = False
             records[key] = {'id':key,'name':name,'url':url,'enabled':bool(enabled),
                             'prefs':json.loads(prefs),'auth':json.loads(auth)}
-        for key,name in [(DEFAULT,'默认 TDP'),(LOCAL,'本地情报库'),(CLOUD,'微步在线 X 情报')]:
-            records.setdefault(key, {'id':key,'name':name,'url':None,'enabled':key!=CLOUD,
+        for key,name in [(DEFAULT,'默认 TDP'),(LOCAL,'本地情报库'),*PROVIDERS.items(),*FEEDS.items()]:
+            records.setdefault(key, {'id':key,'name':name,'url':None,'enabled':key in (DEFAULT,LOCAL),
                             'prefs':dict(DEFAULTS, timeout=30) if key==DEFAULT else dict(DEFAULTS),
                             'auth':{}})
         records[DEFAULT].update(url=base, auth={k:primary.get(k,'') for k in TDP_FIELDS[1:]})
         active = db.execute('SELECT active FROM connector_state WHERE id=1').fetchone()[0]
         for key, item in records.items():
-            item['kind'] = key if key in (LOCAL,CLOUD) else 'tdp'
+            item['kind'] = key if key in (LOCAL,*PROVIDERS,*FEEDS) else 'tdp'
+            item['permitted']=self.permitted.get(key,True)
+            item['destination']=HOSTS.get(key)
+            if key in (*FEEDS,ENTERPRISE):
+                binding=self.feeds.get(key)
+                item['permitted']=bool(binding and binding['scope']==records[active]['url'] and records[active]['enabled'])
+                item['destination']=binding['url'] if item['permitted'] else None
+                if not item['permitted'] or item['auth'].get('binding')!=binding:
+                    item.update(auth={},enabled=False)
             item['selected'] = key==active
-            item['ready'] = (key==LOCAL or (bool(item['auth'].get('apikey')) if key==CLOUD else
+            item['ready'] = (key==LOCAL or (bool(item['auth'].get('apikey')) if key in (*PROVIDERS,*FEEDS) else
                              bool(item['url'] and all(item['auth'].get(k) for k in TDP_FIELDS[1:]))))
             if item['kind']=='tdp' and key!=DEFAULT and base and item['url'].lower()==base.lower():
                 item['enabled'] = False
@@ -155,15 +180,18 @@ class Sources:
             if not enabled and previous.get('selected') and key!=DEFAULT:
                 raise AppError('请先切换至其他 TDP 再停用当前实例。')
             url,auth=None,{}
-            if key==CLOUD:
-                if not self.cloud_allowed:
-                    raise AppError('管理员未开放微步云情报连接。',403)
+            if key in (*PROVIDERS,*FEEDS):
+                if not previous['permitted']:
+                    raise AppError('管理员未开放此来源或当前平台未绑定。',403)
                 token = body.get('apikey') or previous['auth'].get('apikey','')
-                if not isinstance(token,str) or len(token)>1024 or (enabled and not token.strip()):
+                if (not isinstance(token,str) or len(token)>1024 or (enabled and not token.strip())
+                        or (token and (not token.isascii() or not token.isprintable()))):
                     raise AppError('请提供有效的 API Key。')
                 if body.get('clear') is True:
                     token,enabled='',False
                 auth={'apikey':token.strip()}
+                if key in self.feeds:
+                    auth['binding']=self.feeds[key]
             elif key not in (LOCAL,DEFAULT):
                 url=endpoint(body.get('url',''))
                 if self.managed and url not in self.allowed:

@@ -6,6 +6,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.search(r"__version__ = '([^']+)'", (ROOT / 'tracelens/__init__.py').read_text()).group(1)
 COMMON = [
+    'tracelens/telemetry.py', 'tracelens/providers.py', 'tracelens/static/fusion.js', 'tracelens/static/fusion.css',
+    'docs/fusion.md', 'docs/fusion-v0.7.1.png', 'docs/dns.csv', 'docs/endpoint.csv',
     'README.md', 'docs/intelligence.md','docs/intelligence-v0.7.png','docs/indicators.csv', 'docs/memory.md', 'docs/memory-v0.6.png', 'docs/mcp.md', 'docs/mcp-v0.5.png', 'docs/watch.md', 'docs/watch-v0.4.png', 'docs/agent-v0.3.png', 'docs/architecture.md', 'docs/demo-case.md', 'docs/deployment.md',
     'tracelens/__init__.py', 'tracelens/agent.py', 'tracelens/connectors.py', 'tracelens/indicators.py', 'tracelens/intelligence.py',
     'tracelens/static/intel.js', 'tracelens/static/intel.css', 'tracelens/memory.py', 'tracelens/memory_index.py',

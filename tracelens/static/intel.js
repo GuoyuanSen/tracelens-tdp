@@ -3,7 +3,13 @@ import {icon,esc,badge,stamp} from './ui.js';
 const risk={malicious:'恶意标记',suspicious:'可疑线索',unknown:'暂无定论',clean:'正常标记',conflict:'情报冲突'};
 const tones={malicious:'red',suspicious:'orange',clean:'green',unknown:'outline',conflict:'orange'};
 const priority={normal:'常规',review:'需复核',high:'优先核查'};
-const actionNames={security:'安全态势 / 测试',hosts:'告警主机',logs:'日志调查',reputation:'指标查询'};
+const gateway=p=>['onedns','onesec','edr'].includes(p?.id);
+const provider=p=>['threatbook','virustotal','abuseipdb','enterprise'].includes(p?.id);
+const accepts=(p,r)=>provider(p)&&r.cloud_eligible&&(p.id!=='abuseipdb'||r.indicator_type==='ip');
+const stats=r=>r.connector==='virustotal'&&r.native?
+  `恶意 ${r.native.malicious} · 可疑 ${r.native.suspicious} · 无害 ${r.native.harmless} · 未检出 ${r.native.undetected}`:
+  r.connector==='abuseipdb'&&r.native?`滥用评分 ${r.native.abuse_score}/100 · 30 天 ${r.native.reports} 次举报`:r.tags.join(' · ')||'—';
+const actionNames={observations:'网关证据',security:'安全态势 / 测试',hosts:'告警主机',logs:'日志调查',reputation:'指标查询'};
 const verdicts={incident:'已确认事件',false_positive:'已确认误报',authorized:'授权行为',suspicious:'可疑行为',insufficient:'证据不足'};
 const tag=v=>badge(risk[v],tones[v]);
 const link=v=>`<a class="ip" href="#intel/${encodeURIComponent(v)}">${esc(v)}</a>`;
@@ -12,16 +18,16 @@ const scopeName=v=>v.startsWith('demo:')?'合成演练':v.startsWith('local:')?'
 const sample='indicator,source,origin,verdict,confidence,tags\nc2-demo.example.com,内部订阅,lab,malicious,91,异常外连\nc2-demo.example.com,业务清单,business,clean,80,待核实范围';
 
 function sourceCard(p,config) {
-  const cloud=p.id==='threatbook', local=p.id==='local';
-  const restricted=cloud&&!config.cloud_allowed;
+  const cloud=provider(p), feed=gateway(p), local=p.id==='local';
+  const restricted=!p.permitted;
   const active=p.enabled&&p.ready&&!restricted;
   const health=!p.last?'尚未请求':p.last.status==='ok'?'请求成功':p.last.status==='pending'?'请求中':'最近请求失败';
   return `<article class="panel ti-card">
     <div class="ti-head">
       <span class="scenario-icon">${icon(local?'cases':cloud?'globe':'monitor')}</span>
       <div><h2>${esc(p.name)} ${p.selected?badge('当前实例','green'):''}</h2>
-        <small>${esc(local?'CSV / JSON · 按当前平台隔离':cloud?'api.threatbook.cn · 逐次确认':p.url||'尚未设置地址')}</small></div>
-      ${badge(restricted?'管理员未开放':!p.enabled?'已停用':!p.ready?'待配置':'已启用',active?'green':'outline')}
+        <small>${esc(local?'CSV / JSON · 按当前平台隔离':feed?(p.destination||'可离线导入 · 未绑定网关'):cloud?(p.destination||'需绑定企业网关'):p.url||'尚未设置地址')}</small></div>
+      ${badge(restricted?(feed?'仅离线导入':'未开放'):!p.enabled?'已停用':!p.ready?'待配置':'已启用',active?'green':'outline')}
     </div>
     <div class="ti-spec">
       <div><small>优先级</small><b>${p.prefs.priority}</b></div>
@@ -34,6 +40,7 @@ function sourceCard(p,config) {
       ${p.id==='primary'&&!p.selected?btn('select','切回默认实例',p.id):''}
       ${p.kind==='tdp'&&active&&!config.offline&&!config.scope.startsWith('demo:')?btn('test','测试连接',p.id):''}
       ${p.id==='primary'&&p.selected?'<a class="button small" href="#settings">连接凭据</a>':''}
+      ${feed?`<a href="#fusion/import/${p.id}" class="button small">导入日志</a>`:''}
       ${cloud&&active?'<a href="#intel" class="button small">查询与验证</a>':''}
       ${local&&active?btn('import','导入情报'):''}
       ${restricted?'':btn('edit','管理',p.id)}
@@ -60,7 +67,7 @@ function sourcePage(data,dashboard) {
 
 function settingsForm(item,sources) {
   const prefs=item?.prefs||{priority:50,timeout:15,retries:0,quota:500,ttl:3600};
-  const local=item?.id==='local',cloud=item?.id==='threatbook';
+  const local=item?.id==='local',cloud=provider(item)||gateway(item);
   const extra=!local&&!cloud&&item?.id!=='primary';
   const number=(key,name,lo,hi)=>`<label class="field">${name}<input required type="number" name="${key}" value="${prefs[key]}" min="${lo}" max="${hi}"></label>`;
   return `<form id="ti-source" class="ti-form" data-id="${item?.id||''}">
@@ -70,13 +77,13 @@ function settingsForm(item,sources) {
       `<input type="url" name="url" required value="${esc(item?.url)}" ${item?'readonly':''} placeholder="https://tdp.example.com">`}
       </label><div class="form-grid">${['tdp_key','tdp_secret'].map((k,i)=>`<label class="field">${i?'Secret':'API Key'}
         <input type="password" name="${k}" autocomplete="new-password" ${item?'placeholder="留空保留原值"':'required'}></label>`).join('')}</div>`:''}
-    ${cloud?`<label class="field">微步在线 X 情报 API Key<input type="password" name="apikey" autocomplete="new-password"
+    ${cloud?`<label class="field">${esc(item.name)} API Key<input type="password" name="apikey" autocomplete="new-password"
       placeholder="${item.ready?'留空保留原值':'填写自己的 API Key'}"></label>
-      <small>仅向固定微步接口发送单个获准的公开指标。不上传文件。密钥保存在工作区，保存后不回显。</small>
+      <small>接收方 · ${esc(item.destination)}。保存后不回显密钥。${gateway(item)?'仅在手动确认后读取日志。':'仅查询已有报告，不上传文件。'}${item.id==='virustotal'?'请确认授权范围。Public API 不可用于商业产品或服务。':''}</small>
       ${item.ready?'<label class="check"><input type="checkbox" name="clear">清除密钥并停用</label>':''}`:''}
     <div class="form-grid">${number('priority','优先级（1–100）',1,100)}
       ${!local?number('timeout','超时秒数（2–30）',2,30)+number('quota','每日请求上限（1–100000）',1,100000)+number('retries','临时故障重试次数（0 或 1）',0,1):''}
-      ${cloud?number('ttl','缓存有效秒数（60–86400）',60,86400):''}
+      ${provider(item)?number('ttl','缓存有效秒数（60–86400）',60,86400):''}
     </div>
     <label class="check"><input type="checkbox" name="enabled" ${!item||item.enabled||!item.ready?'checked':''}>启用此数据源</label>
     <div class="ti-hint">优先级控制查询和展示顺序。停用来源后，已有记录仅供回看，不计入融合。${extra?'切换实例后，其他平台的值守任务会等待切回。':''}</div>
@@ -117,10 +124,10 @@ function lookupPage(data,dashboard,result) {
 function recordTable(rows,result) {
   if(!rows.length)return '<div class="empty"><h3>没有可用的来源记录</h3><p>暂无结果不能证明指标安全。</p></div>';
   const active=new Set(result.active.map(r=>r.seq));
-  return `<div class="table-wrap"><table><thead><tr><th>来源 / 原始来源</th><th>判定</th><th>可信度</th><th>标签与引用</th><th>有效至</th></tr></thead>
+  return `<div class="table-wrap"><table><thead><tr><th>来源 / 原始来源</th><th>判定</th><th>可信度</th><th>原始统计 / 标签与引用</th><th>有效至</th></tr></thead>
     <tbody>${rows.map(r=>`<tr><td><strong>${esc(r.source)}</strong><small class="cell-secondary">${esc(r.origin)} · #${r.seq}</small></td>
       <td>${tag(r.verdict)}<small class="cell-secondary">${!r.enabled?'已停用':active.has(r.seq)?'已计入':r.expires_at<=result.as_of?'已过期':'同源旧版'}</small></td>
-      <td>${r.confidence??'未提供'}</td><td>${esc(r.tags.join(' · ')||'—')}<small class="cell-secondary">${esc(r.evidence_refs.join(' · '))}</small></td>
+      <td>${r.confidence??'未提供'}</td><td>${esc(stats(r))}<small class="cell-secondary">${esc(r.evidence_refs.join(' · '))}</small></td>
       <td>${stamp(r.expires_at)}<small class="cell-secondary">${r.connector==='threatbook'?'查询':'最近发现'} ${stamp(r.last_seen)}</small></td></tr>`).join('')}</tbody>
   </table></div>`;
 }
@@ -129,13 +136,14 @@ function details(r,data) {
   const queryable=['ip','domain'].includes(r.indicator_type);
   const demo=data.scope.startsWith('demo:');
   const count=r.counts;
-  const extra=data.items.filter(x=>x.enabled&&x.ready&&(x.kind==='tdp'&&queryable||x.kind==='threatbook'&&r.cloud_eligible));
+  const extra=data.items.filter(x=>x.enabled&&x.ready&&(x.kind==='tdp'&&queryable||accepts(x,r)));
   const metric=(k,n)=>`<div><small>${k}</small><strong>${n}</strong></div>`;
   return `<section class="panel ti-profile">
     <div class="ti-head"><span class="ti-signal ${tones[r.verdict]}">${icon('intel')}</span>
       <div><div class="actions">${badge(r.indicator_type.toUpperCase())}${tag(r.verdict)}${badge(priority[r.priority],r.priority==='high'?'orange':'outline')}</div>
       <h2 class="ip">${esc(r.indicator)}</h2></div>
       <div class="actions">
+        <a class="button" href="#fusion/${encodeURIComponent(r.indicator)}">统一时间线</a>
         ${queryable&&!r.scope.startsWith('local:')?`<button class="button" data-action="agent-host" data-ip="${esc(r.indicator)}">${icon('agent')} 自主调查</button>
           ${btn('watch','加入值守')}`:''}
         ${!demo&&!data.offline&&extra.length?btn('remote','选择来源查询 →','','primary'):''}
@@ -174,9 +182,9 @@ function remoteForm(data,result) {
   return `<form id="ti-remote" class="ti-form"><div class="callout warning"><p>将向勾选的来源发送以下单个指标。云情报查询可能消耗额度。TDP 将查最近 24 小时并保存对应平台的档案。</p></div>
     <strong class="ip">${esc(result.indicator)}</strong>
     ${data.items.filter(p=>p.enabled&&p.ready&&((p.kind==='tdp'&&['ip','domain'].includes(result.indicator_type))||
-      (p.kind==='threatbook'&&result.cloud_eligible))).map(p=>`<label class="ti-choice check">
+      (accepts(p,result)))).map(p=>`<label class="ti-choice check">
         <input type="checkbox" name="connector" value="${esc(p.id)}"><span><strong>${esc(p.name)}</strong>
-          <small>${p.kind==='tdp'?esc(p.url)+(p.selected?' · 当前平台':' · 跨平台'):'api.threatbook.cn · 外部查询'} · 已用 ${p.used}/${p.prefs.quota}</small></span>
+          <small>${p.kind==='tdp'?esc(p.url)+(p.selected?' · 当前平台':' · 跨平台'):esc(p.destination)+' · 外部查询'} · 已用 ${p.used}/${p.prefs.quota}</small></span>
       </label>`).join('')}
     <label class="check"><input type="checkbox" name="cross">允许将本次指标发给所选的其他 TDP 实例</label>
     ${result.cloud_eligible?'<label class="check"><input type="checkbox" name="refresh">忽略已有云情报缓存，重新查询</label>':''}
@@ -212,7 +220,8 @@ export function createIntelUI({state,api,setConfig,modal,closeModal,toast,route}
       if(!host.isConnected)return;
       host.innerHTML=`<div class="panel ti-inline">${icon('intel')}<strong>关联情报</strong>
         ${reply.matches.map(m=>`<span>${link(m.indicator)} ${tag(m.verdict)}</span>`).join('')||'<small>本地资料与缓存暂无匹配</small>'}
-        ${reply.truncated?'<small>仅查前 25 个指标</small>':''}<a href="#intel/${encodeURIComponent(snap.analysis.ip)}">情报中心 →</a></div>`;
+        ${reply.truncated?'<small>仅查前 25 个指标</small>':''}<a href="#fusion/${encodeURIComponent(snap.analysis.ip)}/${snap.analysis.time_from}/${snap.analysis.time_to}">统一时间线 →</a>
+        <a href="#intel/${encodeURIComponent(snap.analysis.ip)}">情报中心 →</a></div>`;
     } catch(e){if(host.isConnected)host.innerHTML=`<p class="subtitle">${esc(e.message)}</p>`;}
   }
   async function click(button) {
@@ -254,6 +263,7 @@ export function createIntelUI({state,api,setConfig,modal,closeModal,toast,route}
       modal('情报判定规则',`<div class="ti-form"><p>同一原始来源只保留最新判定，过期后不会回退到更老的结论。没有有效标记时显示暂无定论。</p>
       <p>风险与正常判定并存，或有效历史授权与风险标记不一致时，突出显示冲突，保留各方证据。</p>
       <p>历史确认事件、高可信恶意标记（≥75）、多个独立风险来源，或重要资产及本地高危记录命中风险时优先核查。可信度是来源属性，不代表主机失陷概率。</p>
+      <p>VirusTotal 至少两项恶意检出映射为恶意，单项恶意或可疑检出提示复核。AbuseIPDB 评分达到 75 为恶意，1–74 提示可疑。没有检出或举报仍保留为未知。各来源量纲不同，不相加。</p>
       <p>联查 TDP 的记录各自留档。不同平台出现相同 IP 不能证明属于同一资产。</p></div>`);return;
     }
     if(name==='remote'){modal('确认查询范围',remoteForm(data,result));return;}
@@ -310,7 +320,7 @@ export function createIntelUI({state,api,setConfig,modal,closeModal,toast,route}
         const connectors=new FormData(form).getAll('connector');
         if(!connectors.length)throw new Error('请勾选查询来源。');
         const reply=await api('/api/intel/query',{indicator:result.indicator,confirmed_indicator:result.indicator,
-          destinations:Object.fromEntries(data.items.map(p=>[p.id,p.url])),scope:data.scope,connectors,consent:v.consent==='on',cross:v.cross==='on',refresh:v.refresh==='on'});
+          destinations:Object.fromEntries(data.items.map(p=>[p.id,p.destination||p.url])),scope:data.scope,connectors,consent:v.consent==='on',cross:v.cross==='on',refresh:v.refresh==='on'});
         if(!active()||version!==state.routeVersion)return;
         closeModal();
         await route();

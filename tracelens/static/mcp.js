@@ -1,6 +1,9 @@
 import {esc,stamp,badge,icon} from './ui.js';
 
 const labels={
+  search_dns_logs:'DNS 查询',get_dns_blocks:'DNS 拦截',get_domain_hosts:'域名关联主机',get_endpoint_info:'终端信息',
+  get_endpoint_alerts:'终端告警',get_process_tree:'进程树',get_file_evidence:'文件证据',get_endpoint_actions:'处置记录',
+  compare_intelligence:'来源对比',get_unified_timeline:'统一时间线',
   list_data_sources:'数据源列表',get_source_health:'来源状态',lookup_indicator:'情报查询',
   get_intelligence_history:'情报历史',get_intelligence_conflicts:'判定冲突',get_indicator_relations:'指标关联',
   search_similar_cases:'相似案例', get_entity_memory:'实体记忆', get_incident_history:'历史确认事件',
@@ -50,7 +53,7 @@ function connect(data,client) {
     <aside class="panel"><div class="panel-header"><h2>首次接入</h2>${icon('shield')}</div>
       <ol class="mcp-steps">
         <li>先在 <button data-action="mcp-tab" data-key="debug">在线调试</button> 中试跑合成案例，调试不会读取真实平台。</li>
-        <li>启用 MCP，在 <button data-action="mcp-tab" data-key="policy">权限设置</button> 选择工具和查询上限。新工作区默认选择 21 个只读工具。</li>
+        <li>启用 MCP，在 <button data-action="mcp-tab" data-key="policy">权限设置</button> 选择工具和查询上限。新工作区默认选择 31 个只读工具。</li>
         <li>创建客户端专用令牌，保存配置，在客户端刷新工具列表。</li>
       </ol>
       <div class="mcp-example">可以这样问<p>用 TraceLens 查看今天的值守简报，列出需要复核的对象和证据档案。</p></div>

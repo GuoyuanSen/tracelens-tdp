@@ -1,3 +1,4 @@
+import {createFusionUI} from './fusion.js';
 import {createIntelUI} from './intel.js';
 import {createMemoryUI,entityLink} from './memory.js';
 import {createMcpUI} from './mcp.js';
@@ -12,6 +13,7 @@ const statuses = {investigating:'调查中', monitoring:'持续观察', closed:'
 const directions = {in:'外部攻击', out:'失陷破坏', lateral:'内网渗透'};
 const severities = ['信息','低危','中危','高危','严重'];
 let toastTimer,agentTimer;
+const fusion=createFusionUI({state,api,setConfig,modal,closeModal,toast,route});
 const intel=createIntelUI({state,api,setConfig,modal,closeModal,toast,route});
 const memory=createMemoryUI({api,state,modal,closeModal,toast,setConfig,currentSnapshot,route});
 const mcp=createMcpUI({api,modal,toast});
@@ -62,7 +64,7 @@ async function route() {
   clearTimeout(agentTimer);
   const [page,id,tab,snapshotId]=location.hash.replace('#','').split('/');
   document.querySelectorAll('[data-nav]').forEach(el=>el.classList.toggle('active',el.dataset.nav===(page==='case'?'cases':page||'overview')));
-  const label=({overview:'调查总览',intel:'情报中心',sources:'数据源中心',agent:'自主调查',watch:'值守中心',mcp:'MCP 管理',cases:'调查档案',case:'调查详情',settings:'连接设置'})[page]||'调查总览';
+  const label=({overview:'调查总览',fusion:'证据关联',intel:'情报中心',sources:'数据源中心',agent:'自主调查',watch:'值守中心',mcp:'MCP 管理',cases:'调查档案',case:'调查详情',settings:'连接设置'})[page]||'调查总览';
   document.title=label+' · TraceLens';
   for(const node of document.querySelectorAll('[data-nav]')) {
     if(node.classList.contains('active')) node.setAttribute('aria-current','page');
@@ -73,6 +75,7 @@ async function route() {
   if(selected && nav.scrollWidth>nav.clientWidth) nav.scrollLeft=selected.offsetLeft-nav.offsetLeft-(nav.clientWidth-selected.clientWidth)/2;
   $('#main').innerHTML=busy('正在加载…');
   try {
+    if(page==='fusion')return await fusion.show(id,tab,snapshotId);
     if(page==='intel'||page==='sources')return await intel.show(page,id);
     if(page==='memory') return await memory.show(id,tab);
     if(page==='mcp') return await mcp.show();
@@ -294,6 +297,7 @@ async function previewAI() {const action=$('#include-memory')?.checked?'ai-memor
 document.addEventListener('click',event=>{
   const button=event.target.closest('[data-action]');if(!button)return;
   const name=button.dataset.action;
+  if(name.startsWith('fx-')) return action(button,()=>fusion.click(button));
   if(name.startsWith('ti-')) return action(button,()=>intel.click(button));
   if(name.startsWith('mem-')) return action(button,()=>memory.click(button));
   if(name.startsWith('mcp-')) return action(button,()=>mcp.click(button));
@@ -370,6 +374,7 @@ document.addEventListener('submit',event=>{
   event.preventDefault();const form=event.target,button=form.querySelector('button[type="submit"]');
   const values=Object.fromEntries(new FormData(form));
   action(button,async()=>{
+    if(form.id.startsWith('fx-'))return fusion.submit(form,values);
     if(form.id.startsWith('ti-'))return intel.submit(form,values);
     if(form.id.startsWith('mem-'))return memory.submit(form,values);
     if(form.id.startsWith('mcp-')) return mcp.submit(form,values);
@@ -387,6 +392,7 @@ document.addEventListener('submit',event=>{
   });
 });
 document.addEventListener('change',event=>{
+  fusion.change(event.target).catch(e=>toast(e.message,true));
   intel.change(event.target).catch(e=>toast(e.message,true));
   mcp.change(event.target);
   watch.change(event.target);

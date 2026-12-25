@@ -10,6 +10,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 from . import __version__
+from .telemetry import Telemetry
 from .agent import Investigator, snapshot_for
 from .ai import evidence_packet, generate
 from .demo import DemoClient
@@ -31,6 +32,8 @@ FILES = {'/': ('index.html', 'text/html; charset=utf-8'),
          '/ui.js': ('ui.js', 'text/javascript; charset=utf-8'),
          '/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
          '/memory.css': ('memory.css', 'text/css; charset=utf-8'),
+         '/fusion.js': ('fusion.js', 'text/javascript; charset=utf-8'),
+         '/fusion.css': ('fusion.css', 'text/css; charset=utf-8'),
          '/intel.js': ('intel.js', 'text/javascript; charset=utf-8'),
          '/intel.css': ('intel.css', 'text/css; charset=utf-8'),
          '/mcp.js': ('mcp.js', 'text/javascript; charset=utf-8'),
@@ -57,7 +60,8 @@ class Application:
         storage.sources = self.sources
         self.memory = Memory(storage, account)
         self.intel = Intelligence(self)
-        self.agent = Investigator(storage, self.pivot, self.memory, self.intel)
+        self.telemetry = Telemetry(self)
+        self.agent = Investigator(storage, self.pivot, self.memory, self.intel, self.telemetry)
         self.watch = Watch(self, hooks)
         self.mcp = Gateway(self, account, origin)
 
@@ -100,6 +104,8 @@ class Application:
     def get(self, path):
         if path == '/api/sources':
             return {**self.sources.public(),'scope':self.intel.scope()}
+        if path == '/api/telemetry':
+            return self.telemetry.dashboard()
         if path == '/api/intel':
             return self.intel.dashboard()
         if path == '/api/mcp':
@@ -128,7 +134,7 @@ class Application:
                 snap = case['snapshots'][-1]
                 context = self.memory.recall(case['source'],snap['analysis'],snap['id'])
                 intel = self.intel.context(case['source'],snap['analysis'])
-                return {'markdown': markdown_report(case) + memory_report(context) + intelligence_report(intel)}
+                return {'markdown': markdown_report(case) + memory_report(context) + intelligence_report(intel) + self.telemetry.report(case['source'],snap['analysis'])}
             if len(bits) == 4 and bits[3] in ('ai-preview','ai-memory-preview'):
                 current=case['snapshots'][-1]
                 packet=evidence_packet(current['analysis'])
@@ -149,6 +155,8 @@ class Application:
             return self.sources.select(body.get('id'))
         if path=='/api/sources/test':
             return self.sources.test(body.get('id'))
+        if path.startswith('/api/telemetry/'):
+            return self.telemetry.dispatch(path.split('/')[-1],body)
         if path.startswith('/api/intel/'):
             return self.intel.dispatch(path.split('/')[-1],body)
         if path.startswith('/api/memory/'):
@@ -358,7 +366,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
                 raise AppError('请求必须是 JSON。', 415)
             length = int(self.headers.get('Content-Length', '0'))
-            limit=1048576 if urlsplit(self.path).path=='/api/intel/import' else 65536
+            limit=1048576 if urlsplit(self.path).path in ('/api/intel/import','/api/telemetry/import') else 65536
             if not 0 < length <= limit:
                 raise AppError('请求大小不合法。', 413)
             self.connection.settimeout(65)

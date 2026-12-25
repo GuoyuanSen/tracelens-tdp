@@ -90,3 +90,15 @@ TEAM_WATCH_HOOKS='{"alice":{"webhook":"https://receiver.example.com/tracelens"},
 ## 升级到 v0.6
 
 保持原有项目名、工作区卷、网关用户清单、证书和数据路径。升级前停止正在写入的进程并备份数据卷。首次恢复工作区会为 v0.4 和 v0.5 的证据快照补建索引。索引和知识仍保存在各账号的 SQLite 文件中，服务管理员应限制卷和备份的访问权限。现有 MCP 工具清单不会自动增加记忆权限。
+
+## 第三方报告与日志网关
+
+v0.7.1 默认关闭所有新增外部连接。OneDNS、OneSEC 与通用 EDR 文件导入无需开放网络。按账号、当前 TDP 地址隔离数据。请勿把真实日志放入演练空间。
+
+| 变量 | 默认值 | 作用 |
+| --- | --- | --- |
+| `TEAM_VIRUSTOTAL_ENABLED` | `0` | 设置 `1` 后允许配置 VirusTotal 已有报告查询，接收方为 `www.virustotal.com` |
+| `TEAM_ABUSEIPDB_ENABLED` | `0` | 设置 `1` 后允许查询 AbuseIPDB，接收方为 `api.abuseipdb.com` |
+| `TRACELENS_FEEDS` | 空 | 按需将 onedns、onesec、edr 或 enterprise 绑定到指定 TDP 与 HTTPS 网关 |
+
+根据[网关示例](fusion.md#可选网关)准备 `.env`，在原 Compose 项目下重建容器。使用者在数据源页配置自己的 API Key，管理员开关不会自动查询。请检查[第三方许可与出站范围](intelligence.md#第三方已有报告)。升级前备份原卷和配置，沿用原项目名称，升级后按需勾选新增的只读 MCP 工具。

@@ -106,7 +106,7 @@ class Team:
         if env.get('CONTENT_TYPE', '').split(';')[0] != 'application/json':
             raise AppError('请求必须是 JSON。', 415)
         length = int(env.get('CONTENT_LENGTH') or 0)
-        if not 0 < length <= (1048576 if path=='/api/intel/import' else 65536):
+        if not 0 < length <= (1048576 if path in ('/api/intel/import','/api/telemetry/import') else 65536):
             raise AppError('请求大小不合法。', 413)
         body = json.loads(env['wsgi.input'].read(length))
         if not isinstance(body, dict):

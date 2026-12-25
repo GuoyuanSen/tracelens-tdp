@@ -50,6 +50,11 @@ def check_package(server, url):
                 lookup = request('/api/intel/query', {'scope':request('/api/intel')['scope'], **sample})
                 if lookup['verdict']!='conflict' or lookup['duplicates']!=1:
                     raise RuntimeError('Packaged intelligence fusion failed')
+                target = request('/api/telemetry/example', {})
+                timeline = request('/api/telemetry/query', {'scope':lookup['scope'], **target,
+                                   'time_from':now-86400, 'time_to':int(time.time())})
+                if len(timeline['hosts'])!=2 or not any(e.get('parent') for e in timeline['events']):
+                    raise RuntimeError('Packaged DNS and endpoint correlation failed')
                 if request('/api/memory/overview', {})['cases'] < 2:
                     raise RuntimeError('Packaged memory index failed')
                 if not history or not history[0]['after_action']:
