@@ -12,9 +12,11 @@ import time
 import uuid
 
 from .demo import DEMO_SOURCE
-from .mcp_tools import FUSION_TOOLS, GRAPH_TOOLS, TOOLS, WRITES, ToolCall, definitions
+from .mcp_tools import COLLAB_TOOLS, FUSION_TOOLS, GRAPH_TOOLS, TOOLS, WRITES, ToolCall, definitions
 from .tdp import AppError
 
+START_TEAM='start_collaborative_investigation'
+STOP_TEAM='stop_collaborative_investigation'
 DEFAULTS = {'enabled': False, 'live': False, 'mask': True, 'hours': 24, 'rows': 20,
             'budget': 2, 'rpm': 30, 'tools': [name for name in TOOLS if name not in WRITES]}
 LIMITS = {'hours': (1, 168), 'rows': (1, 50), 'budget': (1, 8), 'rpm': (1, 120)}
@@ -35,6 +37,8 @@ class Gateway:
                 CREATE TABLE IF NOT EXISTS mcp_tokens (id TEXT PRIMARY KEY, digest TEXT NOT NULL,
                     name TEXT NOT NULL, source TEXT NOT NULL, writes INTEGER NOT NULL, expires INTEGER NOT NULL,
                     created INTEGER NOT NULL, revoked INTEGER, seen INTEGER, unmasked INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS mcp_collab_access (
+                    id TEXT PRIMARY KEY, can_start INTEGER NOT NULL, can_stop INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS mcp_audit (id INTEGER PRIMARY KEY, at INTEGER NOT NULL,
                     actor TEXT NOT NULL, transport TEXT NOT NULL, tool TEXT NOT NULL, status TEXT NOT NULL, ms INTEGER);
                 CREATE INDEX IF NOT EXISTS mcp_time ON mcp_audit(at);
@@ -82,6 +86,12 @@ class Gateway:
             raise AppError('请填写 1–48 字的客户端名称。')
         if type(days) is not int or not 1 <= days <= 90 or mode not in ('demo','live') or type(writes) is not bool:
             raise AppError('请选择有效的数据范围和有效期。')
+        can_start,can_stop=body.get('collab_start',False),body.get('collab_stop',False)
+        if any(type(v) is not bool for v in (can_start,can_stop)):
+            raise AppError('协同调查授权格式无效。')
+        for permitted,tool in ((can_start,START_TEAM),(can_stop,STOP_TEAM)):
+            if permitted and (not writes or tool not in policy['tools']):
+                raise AppError('请先启用写入授权和对应的协同工具。')
         if writes and not WRITES.intersection(policy['tools']):
             raise AppError('需要先在工具管理中启用调查工具。')
         source = DEMO_SOURCE
@@ -99,6 +109,7 @@ class Gateway:
         with self.storage.connect() as db:
             db.execute('INSERT INTO mcp_tokens VALUES (?,?,?,?,?,?,?,NULL,NULL,?)',
                        (key, digest, name.strip(), source, writes, now + days * 86400, now, unmasked))
+            db.execute('INSERT INTO mcp_collab_access VALUES (?,?,?)',(key,can_start,can_stop))
         return {'token': token, 'id': key, 'expires': now + days * 86400}
 
     def revoke(self, key):
@@ -131,22 +142,29 @@ class Gateway:
             if not cursor.rowcount:
                 raise AppError('MCP 令牌已撤销。', 401)
             expiry = row[4]
+            grants=db.execute('SELECT can_start,can_stop FROM mcp_collab_access WHERE id=?',(match[2],)).fetchone()
+            for allowed,tool in zip(grants or (False,False),(START_TEAM,STOP_TEAM)):
+                if not allowed and tool in policy['tools']:
+                    policy['tools'].remove(tool)
         if not row[2]:
             policy['tools'] = [name for name in policy['tools'] if name not in WRITES]
         policy['mask'] = policy['mask'] or not row[3]
         return policy, {'id': match[2], 'digest': row[0], 'source': row[1], 'expires': expiry}
 
-    def may_continue(self, principal, hours, budget):
+    def may_continue(self, principal, hours, budget, tool='start_investigation'):
         if principal['id'] == 'preview':
             return True
         policy = self.policy()
-        if (not policy['enabled'] or 'start_investigation' not in policy['tools']
+        if (not policy['enabled'] or tool not in policy['tools']
                 or policy['hours'] < hours or policy['budget'] < budget or not self.app.watch.allowed()):
             return False
         if principal['source'] != DEMO_SOURCE and (
                 not policy['live'] or self.live_source() != principal['source']):
             return False
         with self.storage.connect() as db:
+            if tool==START_TEAM and not db.execute('SELECT 1 FROM mcp_collab_access WHERE id=? AND can_start=1',
+                                                   (principal['id'],)).fetchone():
+                return False
             return bool(db.execute('SELECT 1 FROM mcp_tokens WHERE id=? AND revoked IS NULL AND expires>? AND writes=1',
                                    (principal['id'], int(time.time()))).fetchone())
 
@@ -210,6 +228,18 @@ class Gateway:
         args = body.get('arguments')
         if args is None:
             args = {}
+            if name in COLLAB_TOOLS and name!='list_agents':
+                # Keep interactive tool previews isolated from real work and the single-agent exercise.
+                deadline=time.monotonic()+5
+                while sample.agent.active_id and time.monotonic()<deadline:
+                    time.sleep(.01)
+                if name=='start_collaborative_investigation':
+                    args={'case_id':case['id'],'snapshot_id':snap['id'],'mode':'quick'}
+                else:
+                    runs=sample.collab.recent(DEMO_SOURCE)
+                    if not runs:
+                        raise AppError('请先运行 start_collaborative_investigation 演练。')
+                    args={'run_id':runs[0]['id']}
             if name in GRAPH_TOOLS and 'target' in GRAPH_TOOLS[name][1]:
                 args={'target':'c2-demo.example.com'}
                 if name=='find_evidence_path':
@@ -245,6 +275,14 @@ class Gateway:
                 args['target'] = '192.0.2.10' if name == 'investigate_host' else 'c2-demo.example.com'
         policy = {**DEFAULTS, 'tools': list(TOOLS)}
         result = self.invoke(policy, {'id':'preview','source':DEMO_SOURCE}, 'preview', name, args)
+        if name in ('start_collaborative_investigation','stop_collaborative_investigation'):
+            deadline=time.monotonic()+5
+            while time.monotonic()<deadline:
+                with sample.storage.connect() as db:
+                    if not db.execute('SELECT 1 FROM investigation_lease WHERE run_id=?',(result['run_id'],)).fetchone():
+                        break
+                time.sleep(.02)
+            result['status']=sample.collab.get(DEMO_SOURCE,result['run_id'])['status']
         return {'arguments': args, 'result': result}
 
     def status(self):
@@ -256,6 +294,9 @@ class Gateway:
                        'active': not revoked and expires > now, 'revoked': bool(revoked), 'unmasked': bool(unmasked)}
                       for key,name,source,writes,expires,created,seen,revoked,unmasked in db.execute(
                       'SELECT id,name,source,writes,expires,created,seen,revoked,unmasked FROM mcp_tokens ORDER BY rowid DESC')]
+            grants={key:(bool(start),bool(stop)) for key,start,stop in db.execute('SELECT * FROM mcp_collab_access')}
+            for t in tokens:
+                t['collab_start'],t['collab_stop']=grants.get(t['id'],(False,False))
             audit = [{'at': at, 'actor': actor, 'transport': transport, 'tool': tool, 'status': status, 'ms': ms}
                      for at,actor,transport,tool,status,ms in db.execute(
                      'SELECT at,actor,transport,tool,status,ms FROM mcp_audit ORDER BY id DESC LIMIT 100')]

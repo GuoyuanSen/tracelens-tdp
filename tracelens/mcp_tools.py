@@ -7,6 +7,7 @@ import re
 import time
 
 from .agent import snapshot_for
+from .analysts import MODES, ROLES
 from .demo import DEMO_SOURCE, DemoClient
 from .evidence import canonical_target
 from .investigation import analyze
@@ -15,7 +16,8 @@ from .providers import FEEDS, PROVIDERS
 from .tdp import AppError, TDPClient
 from .watch import day_key
 
-WRITES = {'investigate_host', 'investigate_domain', 'start_investigation'}
+WRITES = {'investigate_host', 'investigate_domain', 'start_investigation',
+          'start_collaborative_investigation','stop_collaborative_investigation'}
 IDENT = {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}
 LIMIT = {'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50, 'description': '最多返回的记录数'}}
 WINDOW = {'hours': {'type': 'integer', 'minimum': 1, 'maximum': 168, 'description': '最近几小时，默认不超过 24 小时'}}
@@ -57,6 +59,18 @@ INTEL_TOOLS = {
     'get_intelligence_conflicts': ('查看来源冲突、独立来源计数及历史研判提示', TARGET,['target']),
     'get_indicator_relations': ('查看当前工作区内的关联档案和对象代号', {**TARGET,**LIMIT},['target']),
 }
+RUN = {'run_id':IDENT}
+COLLAB_TOOLS = {
+    'list_agents':('列出六个协同角色与分工',LIMIT,[]),
+    'start_collaborative_investigation':('从既有快照启动协同调查，遵守共享预算，不调用模型',
+        {**CASE,'mode':{'type':'string','enum':list(MODES)}},['case_id','snapshot_id']),
+    'get_investigation_plan':('查看任务依赖、追加查询、深度和复核计划',{**RUN,**LIMIT},['run_id']),
+    'get_agent_tasks':('查看各角色状态和执行次数',{**RUN,**LIMIT},['run_id']),
+    'get_agent_findings':('查看脱敏的结构化发现和本轮证据编号',{**RUN,**LIMIT},['run_id']),
+    'get_evidence_conflicts':('查看交叉复核中的冲突与相反证据编号',{**RUN,**LIMIT},['run_id']),
+    'get_collaborative_report':('获取本轮调查状态、判定和引用摘要',{**RUN,**LIMIT},['run_id']),
+    'stop_collaborative_investigation':('仅停止本令牌启动的协同调查，保留已有结果',RUN,['run_id']),
+}
 TOOLS = {
     **INTEL_TOOLS,
     **FUSION_TOOLS,
@@ -88,6 +102,7 @@ TOOLS = {
     'get_watch_history': ('查看指定任务最近的复查结果与证据档案', {'task_id': IDENT, **LIMIT}, ['task_id']),
     'get_daily_brief': ('查看 UTC+8 的每日值守简报，默认今天',
         {'day': {'type': 'string', 'format': 'date', 'maxLength': 10}, **LIMIT}, []),
+    **COLLAB_TOOLS,
 }
 
 
@@ -440,9 +455,55 @@ class ToolCall:
         page['truncated'] |= len(chosen)<len(nodes)
         return {**page,'root':alias('node',graph['root']),'nodes':[project(nodes[i]) for i in chosen]}
 
+    def _collab(self,name,args,source):
+        if name=='list_agents':
+            return self.paged([{'role':role,'name':r[0],'goal':r[1]} for role,r in ROLES.items()])
+        hub=self.app.collab
+        if name=='start_collaborative_investigation':
+            case=self.case(args['case_id'])
+            snap=snapshot_for(case,args['snapshot_id'])
+            a=snap['analysis']
+            hours=(a['time_to']-a['time_from'])/3600
+            if hours>self.policy['hours']:
+                raise AppError('快照窗口超过 MCP 查询限制。')
+            self.client()
+            mode=args.get('mode','standard')
+            budget=min(self.policy['budget'],MODES[mode][0])
+            r=hub.start(case,snap,mode,self.principal['id'],budget,
+                lambda:self.app.mcp.may_continue(self.principal,hours,budget,name))
+            return {'run_id':r['id'],**pick(r,'status','budget','max_depth','max_reviews')}
+        key=args['run_id']
+        if name=='stop_collaborative_investigation':
+            stopped=hub.control(source,key,'stop',self.principal['id'])
+            return {'run_id':key,'status':stopped['status']}
+        r=hub.get(source,key)
+        if r['time_to']-r['time_from']>self.policy['hours']*3600:
+            raise AppError('本轮调查超出令牌可用的时间窗口。',403)
+        common={'run_id':key,**pick(r,'status','used','budget','max_depth','max_reviews','remaining'),
+                'strategy':r['mode'],'reviews':len(r['reviews'])}
+        if name=='get_investigation_plan':
+            tasks=[pick(t,'role','depends') for t in r['tasks'].values()]
+            return {**common,**self.paged(tasks)}
+        if name=='get_agent_tasks':
+            return {**common,**self.paged([pick(t,'role','status','at','attempts') for t in r['tasks'].values()])}
+        findings=r['findings']
+        if name=='get_evidence_conflicts':
+            findings=[f for f in findings if f['status']=='conflicted' and f['role']!='reviewer']
+        # The three reputation templates contain the literal IOC. Supply a fixed label even in demo.
+        labels={'intel_conflict':'有效来源的风险与正常标记相互冲突。',
+                'review_intel':'有效来源的风险与正常标记相互冲突。','reputation':'有指标命中有效风险情报。'}
+        page=self.paged([{**pick(f,'role','code','status','support','against','next'),
+                          'summary':labels.get(f['code'],f['text'])} for f in findings])
+        if name=='get_collaborative_report':
+            common.update(**pick(r,'verdict','counts','coverage'),gap_count=len(r.get('gaps',[])),
+                          conflict_count=len(r.get('conflicts',[])))
+        return {**common,**page}
+
     def _invoke(self, name, args):
         start = self.now - args.get('hours', min(self.policy['hours'], 24))*3600
         source = self.principal['source']
+        if name in COLLAB_TOOLS:
+            return self._collab(name,args,source)
         if name in GRAPH_TOOLS:
             return self._graph(name,args,source,start)
         if name in FUSION_TOOLS:

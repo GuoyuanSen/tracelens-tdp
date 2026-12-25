@@ -18,7 +18,7 @@ def check(command):
     with tempfile.TemporaryDirectory() as directory:
         app = Application(Storage(directory))
         app.mcp.configure({**app.mcp.policy(), 'enabled':True, 'tools':list(TOOLS)})
-        key = app.mcp.issue({'name':'Desktop check', 'mode':'demo', 'writes':True, 'days':1})
+        key = app.mcp.issue({'name':'Desktop check', 'mode':'demo', 'writes':True, 'days':1, 'collab_start':True, 'collab_stop':True})
         env = {k:v for k,v in os.environ.items() if not k.startswith('TRACELENS_')}
         env['TRACELENS_MCP_TOKEN'] = key['token']
         example=app.memory.example(DEMO_SOURCE)
@@ -39,11 +39,12 @@ def check(command):
                      "arguments":{"target":"c2-demo.example.com"}}})
         items.append({'id':7,'method':'tools/call','params':{'name':'find_evidence_path',
                      'arguments':{'target':'c2-demo.example.com','destination':'203.0.113.40'}}})
+        items.append({'id':8,'method':'tools/call','params':{'name':'list_agents','arguments':{}}})
         data = ''.join(json.dumps({'jsonrpc':'2.0', **item}) + '\n' for item in items)
         result = subprocess.run([*command, '--mcp', '--data-dir', directory], input=data.encode(),
                                 stdout=subprocess.PIPE, env=env, timeout=45, check=True)
         replies = [json.loads(line) for line in result.stdout.splitlines()]
-        if [r['id'] for r in replies] != [1,2,3,4,5,6,7]:
+        if [r['id'] for r in replies] != [1,2,3,4,5,6,7,8]:
             raise RuntimeError('Unexpected JSON-RPC framing')
         if {t['name'] for t in replies[1]['result']['tools']} != set(TOOLS):
             raise RuntimeError('Incomplete MCP catalog')
@@ -55,6 +56,8 @@ def check(command):
             raise RuntimeError('Missing process lineage')
         if not replies[6]['result']['structuredContent']['found']:
             raise RuntimeError('Missing graph evidence')
+        if len(replies[7]['result']['structuredContent']['items'])!=6:
+            raise RuntimeError('Missing collaborative roles')
         host = replies[2]['result']['structuredContent']
         if host['mode'] != 'demo' or not host['refs']:
             raise RuntimeError('Demo query failed')

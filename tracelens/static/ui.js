@@ -5,6 +5,7 @@ export function badge(text,tone='') {return `<span class="badge ${tone}">${esc(t
 export function inputField(label,name,value='',type='text',hint='',extra='') {return `<div class="field"><label for="${name}">${label}</label><input id="${name}" name="${name}" type="${type}" value="${esc(value)}" ${extra}>${hint?`<small>${hint}</small>`:''}</div>`;}
 
 const shapes = {
+  collab:'M12 2a3 3 0 1 1-.01 0M5 12a3 3 0 1 1-.01 0M19 12a3 3 0 1 1-.01 0M10 7l-3 5M14 7l3 5M8 17l4 4 4-4',
   exchange:'M3 8h18l-5-5M21 16H3l5 5',
   fusion:'M5 3v18M5 7h9M5 17h6M14 4h6v6h-6zM11 14h7v6h-7z',
   intel:'M12 2l8.6 5v10L12 22l-8.6-5V7z M12 7a5 5 0 1 0 .01 0 M12 10v4m-2-2h4',
@@ -43,7 +44,8 @@ export function welcome() {
       <h1>从一个 IP 或域名开始调查</h1>
       <p>查看关联主机、还原通信时间线，沿着每一步的证据核查风险。可以先用合成日志走完一次调查。</p>
       <div class="actions">
-        <button class="button primary" data-action="agent-demo">进入演练 ${icon('arrow')}</button>
+        <button class="button primary" data-action="co-demo">协同演练 ${icon('arrow')}</button>
+        <button class="button" data-action="agent-demo">单 Agent 演练 ${icon('arrow')}</button>
         <a class="button" href="#settings">${icon('settings')} 连接 TDP</a>
       </div>
       <small>演练无需密钥，不会向 TDP 或模型发送请求。</small>

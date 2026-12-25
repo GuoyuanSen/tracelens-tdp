@@ -67,6 +67,14 @@ def check_package(server, url):
                 imported = request('/api/exchange/import',{'scope':lookup['scope'],'text':json.dumps(bundle)})
                 if imported['added']<3 or not imported['preview']:
                     raise RuntimeError('Packaged STIX exchange failed')
+                run = request('/api/collab/start', {'case_id':case['id'],'snapshot_id':snap,'mode':'standard'})
+                until = time.monotonic()+20
+                while run['status']=='running' and time.monotonic()<until:
+                    time.sleep(.1)
+                    run = request('/api/collab/'+run['id'])
+                if (run['status']!='finished' or len(run['tasks'])!=6 or run['used']>4
+                        or not any(f['code']=='before_block' for f in run['findings'])):
+                    raise RuntimeError('Packaged collaboration failed')
                 if request('/api/memory/overview', {})['cases'] < 2:
                     raise RuntimeError('Packaged memory index failed')
                 if not history or not history[0]['after_action']:

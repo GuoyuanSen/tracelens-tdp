@@ -10,6 +10,8 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 from . import __version__
+from .collaboration import Collaboration, report as collaboration_report
+from .adviser import Adviser
 from .exchange import Exchange
 from .graph import Graph
 from .telemetry import Telemetry
@@ -46,6 +48,8 @@ FILES = {'/': ('index.html', 'text/html; charset=utf-8'),
          '/mcp.css': ('mcp.css', 'text/css; charset=utf-8'),
          '/watch.js': ('watch.js', 'text/javascript; charset=utf-8'),
          '/watch.css': ('watch.css', 'text/css; charset=utf-8'),
+         '/collab.js': ('collab.js', 'text/javascript; charset=utf-8'),
+         '/collab.css': ('collab.css', 'text/css; charset=utf-8'),
          '/agent.js': ('agent.js', 'text/javascript; charset=utf-8'),
          '/style.css': ('style.css', 'text/css; charset=utf-8'),
          '/favicon.svg': ('favicon.svg', 'image/svg+xml')}
@@ -72,6 +76,8 @@ class Application:
         self.agent = Investigator(storage, self.pivot, self.memory, self.intel, self.telemetry)
         self.watch = Watch(self, hooks)
         self.mcp = Gateway(self, account, origin)
+        self.adviser = Adviser(self)
+        self.collab = Collaboration(self)
 
     def client(self):
         config = self.storage.config()
@@ -110,6 +116,10 @@ class Application:
                                           refs if refs is not None else relation['evidence'])
 
     def get(self, path):
+        if path=='/api/collab':
+            return {'runs':self.collab.recent(self.watch.source())}
+        if path.startswith('/api/collab/'):
+            return self.collab.get(self.watch.source(),path.split('/')[-1])
         if path == '/api/sources':
             return {**self.sources.public(),'scope':self.intel.scope()}
         if path == '/api/exchange':
@@ -130,7 +140,15 @@ class Application:
             brief = self.watch.brief(path.split('/')[-1])
             return {'brief': brief, 'markdown': brief_text(brief, self.watch.source())}
         if path == '/api/cases':
-            return self.storage.list(self.watch.source())
+            scope=self.watch.source()
+            entries=self.storage.list(scope)
+            with self.storage.connect() as db:
+                latest=dict(db.execute('''SELECT cid,id FROM collaborations WHERE rowid IN
+                    (SELECT MAX(rowid) FROM collaborations WHERE scope=? GROUP BY cid)''',(scope,)))
+            for entry in entries:
+                if entry['id'] in latest:
+                    entry['collab_run']=latest[entry['id']]
+            return entries
         if path.startswith('/api/cases/'):
             bits = path.strip('/').split('/')
             case = self.agent.read(bits[2])
@@ -144,8 +162,10 @@ class Application:
                 snap = case['snapshots'][-1]
                 context = self.memory.recall(case['source'],snap['analysis'],snap['id'])
                 intel = self.intel.context(case['source'],snap['analysis'])
+                rounds = self.collab.recent(case['source'],case['id'],snap['id'])
+                team = collaboration_report(self.collab.get(case['source'],rounds[0]['id'])) if rounds else ''
                 return {'markdown': markdown_report(case) + memory_report(context) + intelligence_report(intel) + self.telemetry.report(case['source'],snap['analysis'])
-                        + self.graph.report(case['source'],snap['analysis'])}
+                        + self.graph.report(case['source'],snap['analysis']) + '\n' + team}
             if len(bits) == 4 and bits[3] in ('ai-preview','ai-memory-preview'):
                 current=case['snapshots'][-1]
                 packet=evidence_packet(current['analysis'])
@@ -158,6 +178,32 @@ class Application:
         raise AppError('资源不存在。', 404)
 
     def post(self, path, body):
+        if path.startswith('/api/collab/'):
+            action=path.split('/')[-1]
+            scope=self.watch.source()
+            key=body.get('run_id')
+            if action in ('pause','resume','stop'):
+                return self.collab.control(scope,key,action)
+            if action=='retry':
+                return self.collab.retry(scope,key,body.get('role'))
+            if action=='report':
+                return {'markdown':collaboration_report(self.collab.get(scope,key))}
+            if action not in ('start','preview','advise') or not isinstance(body.get('case_id'),str):
+                raise AppError('协同操作无效。')
+            case=self.storage.get(body['case_id'])
+            if scope!=case['source']:
+                raise AppError('当前平台不可使用该档案。',409)
+            snap=snapshot_for(case,body.get('snapshot_id'))
+            if action=='start':
+                if set(body)-{'case_id','snapshot_id','mode','approval'}:
+                    raise AppError('协同调查不接受自定义目标或工具。')
+                return self.collab.start(case,snap,body.get('mode','standard'),approval=body.get('approval'))
+            run=self.collab.get(scope,key) if key else None
+            if action=='preview':
+                return self.adviser.issue(case,snap,body.get('role'),run)
+            if not run:
+                raise AppError('请指定要辅助核对的调查。')
+            return self.adviser.attach(case,snap,body.get('role'),body.get('approval'),run)
         if path=='/api/sources/offline':
             return self.sources.mode(body.get('offline'))
         if path=='/api/sources/save':

@@ -1,3 +1,4 @@
+import {createCollabUI} from './collab.js';
 import {createGraphUI} from './graph.js';
 import {createExchangeUI} from './exchange.js';
 import {createFusionUI} from './fusion.js';
@@ -15,6 +16,7 @@ const statuses = {investigating:'调查中', monitoring:'持续观察', closed:'
 const directions = {in:'外部攻击', out:'失陷破坏', lateral:'内网渗透'};
 const severities = ['信息','低危','中危','高危','严重'];
 let toastTimer,agentTimer;
+const collab=createCollabUI({api,state,setConfig,modal,closeModal,toast,route});
 const graph=createGraphUI({api,state,route,toast});
 const exchange=createExchangeUI({api,state,route,toast});
 const fusion=createFusionUI({state,api,setConfig,modal,closeModal,toast,route});
@@ -61,6 +63,7 @@ function heading(eyebrow,title,subtitle,buttons='') {
 function modal(title,body,footer='') {$('#dialog').classList.remove('evidence-drawer');$ ('#dialog-content').innerHTML=`<div class="dialog-header"><h2 id="dialog-title">${esc(title)}</h2><button class="close-button" data-action="close" aria-label="关闭">×</button></div><div class="dialog-body">${body}</div>${footer?`<div class="dialog-footer">${footer}</div>`:''}`;if(!$('#dialog').open)$('#dialog').showModal();const field=$('input:not([type=checkbox])',$('#dialog'));if(field)field.focus();}
 function closeModal() {$('#dialog').close();}
 async function route() {
+  collab.destroy();
   graph.destroy();
   exchange.clear();
   watch.stop();
@@ -69,8 +72,8 @@ async function route() {
   const version=++state.routeVersion;
   clearTimeout(agentTimer);
   const [page,id,tab,snapshotId]=location.hash.replace('#','').split('/');
-  document.querySelectorAll('[data-nav]').forEach(el=>el.classList.toggle('active',el.dataset.nav===(page==='case'?'cases':page==='graph'?'fusion':page||'overview')));
-  const label=({overview:'调查总览',fusion:'证据关联',graph:'关系图谱',exchange:'情报交换',intel:'情报中心',sources:'数据源中心',agent:'自主调查',watch:'值守中心',mcp:'MCP 管理',cases:'调查档案',case:'调查详情',settings:'连接设置'})[page]||'调查总览';
+  document.querySelectorAll('[data-nav]').forEach(el=>el.classList.toggle('active',el.dataset.nav===(page==='agent'?'collab':page==='case'?'cases':page==='graph'?'fusion':page||'overview')));
+  const label=({overview:'调查总览',fusion:'证据关联',graph:'关系图谱',exchange:'情报交换',intel:'情报中心',sources:'数据源中心',collab:'协同调查',agent:'自主调查',watch:'值守中心',mcp:'MCP 管理',cases:'调查档案',case:'调查详情',settings:'连接设置'})[page]||'调查总览';
   document.title=label+' · TraceLens';
   for(const node of document.querySelectorAll('[data-nav]')) {
     if(node.classList.contains('active')) node.setAttribute('aria-current','page');
@@ -81,6 +84,7 @@ async function route() {
   if(selected && nav.scrollWidth>nav.clientWidth) nav.scrollLeft=selected.offsetLeft-nav.offsetLeft-(nav.clientWidth-selected.clientWidth)/2;
   $('#main').innerHTML=busy('正在加载…');
   try {
+    if(page==='collab')return await collab.show(id,tab,snapshotId);
     if(page==='graph')return await graph.show(id,tab,snapshotId,location.hash.split('/')[4]);
     if(page==='exchange')return await exchange.show(id,tab);
     if(page==='fusion')return await fusion.show(id,tab,snapshotId);
@@ -92,7 +96,7 @@ async function route() {
       const cases=await api('/api/cases');
       if(version!==state.routeVersion) return;
       $('#main').innerHTML=state.config.ready
-        ? heading('AGENT','自主调查','选择起始对象和查询范围，Agent 会逐步追查与它相关的 IP 和域名。')+
+        ? heading('AGENT','自主调查','选择起始对象和查询范围，Agent 会逐步追查与它相关的 IP 和域名。','<a class="button" href="#collab">切换到协同调查</a>')+
           agentPage(state.config,state.seed&&state.range?state.range:windowRange(),cases,state.seed)
         : welcome();
       state.seed='';
@@ -129,7 +133,7 @@ function renderOverview() {
   $('#main').innerHTML=heading('SECURITY INVESTIGATIONS','调查总览',
     state.config.mode==='demo'?'以下为合成日志，演练过程不会连接真实 TDP。':'按时间和严重程度筛选告警主机。',`
     <button class="button" data-action="new">${icon('search')} 单次调查</button>
-    <a class="button primary" href="#agent">${icon('agent')} 自主调查</a>`)+`
+    <a class="button primary" href="#collab">${icon('agent')} 协同调查</a>`)+`
   <div class="range-bar" id="overview-range">
     <label for="hours">${icon('clock')} 查询范围</label>
     <select id="hours">${[[24,'过去 24 小时'],[72,'过去 3 天'],[168,'过去 7 天']].map(([v,t])=>`<option value="${v}" ${state.hours===v?'selected':''}>${t}</option>`).join('')}</select>
@@ -161,14 +165,14 @@ function renderCases(cases) {
       <input type="search" id="case-filter" placeholder="搜索 IP、域名或标题" aria-label="搜索调查档案">
       <select id="case-filter-status" aria-label="筛选档案状态"><option value="">全部状态</option>
       ${Object.entries(statuses).map(([value,label])=>`<option value="${value}">${label}</option>`).join('')}</select>
-      <label class="check"><input type="checkbox" id="agent-only"> 仅自主调查</label><span class="spacer"></span>
+      <label class="check"><input type="checkbox" id="agent-only"> 仅 Agent 调查</label><span class="spacer"></span>
       <small id="case-count" role="status"></small>
     </div><div id="case-list"></div></section>`;
   filterCases();
 }
 function filterCases() {
   const term=$('#case-filter').value.trim().toLowerCase(), status=$('#case-filter-status').value;
-  const cases=state.archive.filter(c=>(!status||c.status===status)&&(!$('#agent-only').checked||c.agent_snapshot)&&
+  const cases=state.archive.filter(c=>(!status||c.status===status)&&(!$('#agent-only').checked||c.agent_snapshot||c.collab_run)&&
     (c.ip+' '+c.title).toLowerCase().includes(term));
   $('#case-count').textContent=`${cases.length} / 最近 ${state.archive.length} 份档案`;
   $('#case-list').innerHTML=cases.length?`<div class="table-wrap"><table class="archives">
@@ -177,7 +181,7 @@ function filterCases() {
       <td><a class="ip" href="#case/${esc(c.id)}">${esc(c.ip)}</a><span class="cell-secondary">创建于 ${stamp(c.created_at)}</span></td>
       <td>${c.source.startsWith('demo:')?badge('合成演练','orange'):esc(c.source)}</td>
       <td>${statusBadge(c.status)}</td><td>${stamp(c.updated_at)}</td>
-      <td><div class="actions">${c.agent_snapshot?`<a class="button small" href="#case/${esc(c.id)}/agent/${esc(c.agent_snapshot)}">自主调查</a>`:''}
+      <td><div class="actions">${c.collab_run?`<a class="button small" href="#collab/${c.collab_run}">协同调查</a>`:''}${c.agent_snapshot?`<a class="button small" href="#case/${esc(c.id)}/agent/${esc(c.agent_snapshot)}">自主调查</a>`:''}
       <a class="button ghost" href="#case/${esc(c.id)}">查看档案 →</a></div></td></tr>`).join('')}</tbody>
     </table></div>`:state.archive.length?empty('没有匹配的调查','请调整关键词或筛选条件。'):
     empty('还没有调查档案','每次查询都会保存一份证据快照。','<a class="button" href="#agent">开始自主调查 →</a>');
@@ -201,7 +205,8 @@ function renderCase() {
   $('#main').innerHTML=`<div class="case-heading">
     <div class="case-title"><a href="#cases" class="back">调查档案</a><span class="muted">/</span><h1>${esc(c.ip)}</h1>
       ${statusBadge(c.status)}${demo?badge('合成演练','orange'):badge('真实档案','blue')}</div>
-    <div class="actions"><button class="button" data-action="export">${icon('download')} 导出报告</button>
+    <div class="actions"><a class="button" href="#collab/new/${c.id}/${snap.id}">${icon('agent')} 协同调查</a>
+      <button class="button" data-action="export">${icon('download')} 导出报告</button>
     <button class="button primary" data-action="watch-join">${icon('watch')} 加入值守</button>
     <button class="button" data-action="recheck">${icon('refresh')} 后续复查</button></div></div>
     <div class="snapshot-bar">
@@ -305,6 +310,7 @@ async function previewAI() {const action=$('#include-memory')?.checked?'ai-memor
 document.addEventListener('click',event=>{
   const button=event.target.closest('[data-action]');if(!button)return;
   const name=button.dataset.action;
+  if(name.startsWith('co-'))return action(button,()=>collab.click(button));
   if(name.startsWith('gr-'))return action(button,()=>graph.click(button));
   if(name.startsWith('ex-'))return action(button,()=>exchange.click(button));
   if(name.startsWith('fx-')) return action(button,()=>fusion.click(button));
@@ -384,6 +390,7 @@ document.addEventListener('submit',event=>{
   event.preventDefault();const form=event.target,button=form.querySelector('button[type="submit"]');
   const values=Object.fromEntries(new FormData(form));
   action(button,async()=>{
+    if(form.id==='co-form')return collab.submit(form,values);
     if(form.id==='gr-query')return graph.submit(values);
     if(form.id.startsWith('ex-'))return exchange.submit(form,values);
     if(form.id.startsWith('fx-'))return fusion.submit(form,values);
